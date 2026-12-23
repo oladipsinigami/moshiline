@@ -56,10 +56,24 @@
     .msg.err { display: block; background: rgba(239,68,68,0.16); border: 1px solid #ef4444; color: #fca5a5; }
     .links { margin-top: 18px; text-align: center; font-size: 12px; }
     .links a { color: #38bdf8; text-decoration: none; }
+    .mode-pill {
+      display: inline-block;
+      margin-bottom: 14px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid #28354d;
+      background: #0b0f17;
+      color: #8ea0bf;
+    }
+    .mode-pill.live { border-color: #10b981; color: #6ee7b7; background: rgba(16,185,129,0.14); }
+    .mode-pill.sim { border-color: #f59e0b; color: #fcd34d; background: rgba(245,158,11,0.14); }
   </style>
 </head>
 <body>
   <div class="panel">
+    <div id="modePill" class="mode-pill">Checking server status…</div>
     <h1>Call Me Now — MoshiLine</h1>
     <p>Enter your phone number in E.164 format and the judge access code to receive a live Twilio Conversation Relay call from our 9-persona language tutor NPC.</p>
 
@@ -75,21 +89,42 @@
 
     <div class="msg" id="statusMsg"></div>
     <div class="links">
-      No phone credit yet? <a href="/simulator">Open the $0 Browser Simulator →</a>
+      No phone credit yet? <a id="simLink" href="./simulator">Open the $0 Browser Simulator →</a>
     </div>
   </div>
 
   <script>
+    const BASE_PATH = location.pathname.replace(/\/(public\/)?demo(\.html)?\/?$/, '').replace(/\/+$/, '');
+    const apiUrl = (path) => `${BASE_PATH}${path}`;
+    document.getElementById('simLink').setAttribute('href', apiUrl('/simulator'));
+
     const form = document.getElementById('demoForm');
     const statusMsg = document.getElementById('statusMsg');
     const btn = document.getElementById('submitBtn');
+    const modePill = document.getElementById('modePill');
+
+    fetch(apiUrl('/health'))
+      .then((r) => r.json())
+      .then((h) => {
+        if (h.twilioConfigured) {
+          modePill.textContent = `Live PSTN · ${h.ttsPrimaryProvider} ${h.elevenLabsModel} · LLM: ${h.llmProvider}`;
+          modePill.className = 'mode-pill live';
+        } else {
+          modePill.textContent = `$0 Simulated Mode · LLM: ${h.llmProvider} (Twilio not configured)`;
+          modePill.className = 'mode-pill sim';
+        }
+      })
+      .catch(() => {
+        modePill.textContent = 'Server status unavailable';
+        modePill.className = 'mode-pill';
+      });
 
     form.onsubmit = async (e) => {
       e.preventDefault();
       btn.disabled = true;
       statusMsg.className = 'msg';
       try {
-        const res = await fetch('/api/demo/call', {
+        const res = await fetch(apiUrl('/api/demo/call'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

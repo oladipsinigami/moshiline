@@ -18,8 +18,13 @@ function createFakeVoiceService(opts: { failTts?: boolean; failStt?: boolean } =
   };
   return {
     getCapabilities: () => caps,
-    async warmup() {
-      return { warmed: true, provider: 'faster-whisper', loadMs: 120 };
+    async warmup(opts) {
+      return {
+        warmed: true,
+        provider: 'faster-whisper',
+        loadMs: 120,
+        ...(opts?.greetingText ? { greetingCached: true } : {}),
+      };
     },
     async synthesize(req) {
       if (opts.failTts) {
@@ -84,12 +89,14 @@ describe('Voice API routes (/api/voice/*)', () => {
     const warmRes = await instance.app.inject({
       method: 'POST',
       url: '/api/voice/warmup',
+      payload: { greetingText: 'Welcome to MoshiLine.', personaId: 'LOBBY' },
     });
     expect(warmRes.statusCode).toBe(200);
     expect(warmRes.json()).toEqual({
       warmed: true,
       provider: 'faster-whisper',
       loadMs: 120,
+      greetingCached: true,
     });
   });
 

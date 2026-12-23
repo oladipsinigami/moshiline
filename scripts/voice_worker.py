@@ -90,8 +90,26 @@ async def _handle_tts(req: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _decode_to_16k_f32(path: str) -> Any:
-    import av  # type: ignore
     import numpy as np  # type: ignore
+
+    if path.lower().endswith(".wav"):
+        try:
+            import wave
+
+            with wave.open(path, "rb") as wf:
+                if (
+                    wf.getnchannels() == 1
+                    and wf.getsampwidth() == 2
+                    and wf.getframerate() == 16000
+                ):
+                    raw = wf.readframes(wf.getnframes())
+                    if not raw:
+                        return np.zeros(0, dtype=np.float32)
+                    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        except Exception:
+            pass
+
+    import av  # type: ignore
 
     resampler = av.AudioResampler(format="fltp", layout="mono", rate=16000)
     chunks = []

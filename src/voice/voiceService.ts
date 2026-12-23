@@ -101,11 +101,23 @@ export interface VoiceCapabilities {
   llmProvider: string;
 }
 
+export interface WarmupOptions {
+  greetingText?: string;
+  personaId?: string;
+}
+
+export interface WarmupResult {
+  warmed: boolean;
+  provider: string;
+  loadMs?: number;
+  greetingCached?: boolean;
+}
+
 export interface VoiceServiceLike {
   synthesize(req: SynthesizeRequest): Promise<SynthesizeResult>;
   transcribe(req: TranscribeRequest): Promise<TranscribeResult>;
   getCapabilities(): VoiceCapabilities;
-  warmup(): Promise<{ warmed: boolean; provider: string; loadMs?: number }>;
+  warmup(opts?: WarmupOptions): Promise<WarmupResult>;
   close(): void;
 }
 
@@ -567,22 +579,47 @@ export class VoiceService implements VoiceServiceLike {
     };
   }
 
-  async warmup(): Promise<{ warmed: boolean; provider: string; loadMs?: number }> {
+  async warmup(opts?: WarmupOptions): Promise<WarmupResult> {
     const caps = this.getCapabilities();
+    const greetingText = opts?.greetingText?.trim();
+    const greetingPromise =
+      greetingText && caps.neuralTts
+        ? this.synthesize({
+            text: greetingText,
+            lang: 'en-US',
+            personaId: opts?.personaId || 'LOBBY',
+          })
+            .then(() => true)
+            .catch((err) => {
+              this.logger?.warn(`Greeting TTS pre-cache skipped: ${(err as Error).message}`);
+              return false;
+            })
+        : Promise.resolve(false);
+
     if (this.env.OPENAI_API_KEY || this.env.DEEPGRAM_API_KEY || !this.env.LOCAL_VOICE_ENABLED) {
-      return { warmed: true, provider: caps.sttProvider };
+      const greetingCached = await greetingPromise;
+      return {
+        warmed: true,
+        provider: caps.sttProvider,
+        ...(greetingText ? { greetingCached } : {}),
+      };
     }
-    const resp = await this.callWorker(
-      {
-        cmd: 'warmup',
-        model: this.env.LOCAL_WHISPER_MODEL,
-      },
-      60000,
-    );
+
+    const [resp, greetingCached] = await Promise.all([
+      this.callWorker(
+        {
+          cmd: 'warmup',
+          model: this.env.LOCAL_WHISPER_MODEL,
+        },
+        60000,
+      ),
+      greetingPromise,
+    ]);
     return {
       warmed: true,
       provider: 'faster-whisper',
       loadMs: typeof resp.loadMs === 'number' ? resp.loadMs : undefined,
+      ...(greetingText ? { greetingCached } : {}),
     };
   }
 

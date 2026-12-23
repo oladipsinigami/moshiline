@@ -446,6 +446,35 @@
     .link-btn:hover { text-decoration: underline; }
     .footer-tip { text-align: center; font-size: 12px; color: var(--muted); margin-top: 12px; }
     .sec-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .corr-toast {
+      position: absolute;
+      top: 52px;
+      left: 14px;
+      right: 14px;
+      z-index: 25;
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: rgba(16, 185, 129, 0.18);
+      border: 1px solid var(--success);
+      backdrop-filter: blur(8px);
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--text);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+    }
+    .corr-toast .heard { color: #fca5a5; text-decoration: line-through; }
+    .corr-toast .fix { color: #6ee7b7; font-weight: 700; }
+    .summary-card {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--content);
+      border: 1px solid var(--border);
+      text-align: left;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .summary-card strong { color: var(--text); }
   </style>
 </head>
 <body>
@@ -493,6 +522,11 @@
 
           <div id="idleErrorPill" class="status-pill error hidden"></div>
 
+          <div id="postCallSummary" class="summary-card hidden">
+            <div style="font-weight:700;color:var(--primary);margin-bottom:2px;">Last Call Summary</div>
+            <div id="postCallSummaryText" class="muted"></div>
+          </div>
+
           <button id="btnRecallCallback" type="button" class="status-pill success hidden">
             Verified callback ready — Tap to Answer
           </button>
@@ -537,6 +571,7 @@
 
         <!-- SCREEN 3: ACTIVE IN-CALL -->
         <div id="screenInCall" class="screen hidden">
+          <div id="corrToast" class="corr-toast hidden" role="status" aria-live="polite"></div>
           <div class="meta-row">
             <span class="meta-badge">STT <strong id="activeStt" class="mono-num">auto</strong></span>
             <span id="callTimer" class="timer mono-num">00:00</span>
@@ -583,7 +618,7 @@
           </button>
 
           <div class="duplex-row">
-            <span id="vadMetricsLabel" class="mono-num">VAD tail: 780ms</span>
+            <span id="vadMetricsLabel" class="mono-num">Pre-roll: 450ms · VAD tail: 780ms</span>
             <button id="btnEchoGuard" type="button" class="mini-toggle" title="Enable if using speakers without headphones">
               Echo Guard: Off
             </button>
@@ -1167,11 +1202,90 @@
       },
     };
 
-    /* ================= FULL-DUPLEX MIC + ACOUSTIC VAD + BARGE-IN ================= */
+    /* ================= FULL-DUPLEX MIC + 450ms PRE-ROLL PCM RING BUFFER + WAV16K ================= */
+    let sessionCorrections = 0;
+    let corrToastTimer = null;
+
+    function showCorrectionToast(corr) {
+      const el = $('corrToast');
+      if (!el || !corr) return;
+      if (corrToastTimer) clearTimeout(corrToastTimer);
+      el.innerHTML = `<div><span class="heard">${escapeHtml(corr.heard || '')}</span> → <span class="fix">${escapeHtml(corr.corrected || '')}</span></div>`;
+      el.classList.remove('hidden');
+      corrToastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+        corrToastTimer = null;
+      }, 3200);
+    }
+
+    function encodeWav16k(chunks, inputSampleRate) {
+      let totalLen = 0;
+      for (const c of chunks) totalLen += c.length;
+      if (totalLen === 0) return null;
+
+      const merged = new Float32Array(totalLen);
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.length;
+      }
+
+      const targetRate = 16000;
+      let pcmFloat = merged;
+      if (inputSampleRate !== targetRate && inputSampleRate > 0) {
+        const ratio = inputSampleRate / targetRate;
+        const outLen = Math.max(1, Math.floor(merged.length / ratio));
+        pcmFloat = new Float32Array(outLen);
+        for (let i = 0; i < outLen; i++) {
+          const srcIdx = i * ratio;
+          const idx0 = Math.floor(srcIdx);
+          const idx1 = Math.min(merged.length - 1, idx0 + 1);
+          const frac = srcIdx - idx0;
+          pcmFloat[i] = merged[idx0] * (1 - frac) + merged[idx1] * frac;
+        }
+      }
+
+      const buffer = new ArrayBuffer(44 + pcmFloat.length * 2);
+      const view = new DataView(buffer);
+      const writeStr = (pos, s) => {
+        for (let i = 0; i < s.length; i++) view.setUint8(pos + i, s.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + pcmFloat.length * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // PCM
+      view.setUint16(22, 1, true); // mono
+      view.setUint32(24, targetRate, true);
+      view.setUint32(28, targetRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, pcmFloat.length * 2, true);
+
+      let outPos = 44;
+      for (let i = 0; i < pcmFloat.length; i++) {
+        const s = Math.max(-1, Math.min(1, pcmFloat[i]));
+        view.setInt16(outPos, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        outPos += 2;
+      }
+      return new Blob([buffer], { type: 'audio/wav' });
+    }
+
+    const PRE_ROLL_MS = 450;
+
     const LiveMicVad = {
       stream: null,
       source: null,
       analyser: null,
+      processor: null,
+      zeroGain: null,
+      sampleRate: 48000,
+      preRollChunks: [],
+      preRollSamples: 0,
+      activeCaptureChunks: [],
+      capturing: false,
       timeData: null,
       freqData: null,
       npcFreqData: null,
@@ -1184,25 +1298,7 @@
       silenceMs: 0,
       recordStartMs: 0,
       lastFrameMs: 0,
-      recorder: null,
-      chunks: [],
-      mimeType: '',
       browserRec: null,
-      discardRecording: false,
-
-      pickMimeType() {
-        if (typeof MediaRecorder === 'undefined') return '';
-        const candidates = [
-          'audio/webm;codecs=opus',
-          'audio/webm',
-          'audio/ogg;codecs=opus',
-          'audio/mp4',
-        ];
-        for (const c of candidates) {
-          try { if (MediaRecorder.isTypeSupported(c)) return c; } catch {}
-        }
-        return '';
-      },
 
       async open() {
         if (!navigator.mediaDevices?.getUserMedia) {
@@ -1226,20 +1322,53 @@
           if (!ctx) throw new Error('AudioContext unavailable');
 
           this.stream = stream;
+          this.sampleRate = ctx.sampleRate || 48000;
           this.source = ctx.createMediaStreamSource(stream);
           this.analyser = ctx.createAnalyser();
           this.analyser.fftSize = 512;
           this.analyser.smoothingTimeConstant = 0.5;
           this.source.connect(this.analyser);
+
+          // Continuous PCM tap into a silent zero-gain sink for 450ms pre-roll ring buffer
+          this.processor = ctx.createScriptProcessor(2048, 1, 1);
+          this.zeroGain = ctx.createGain();
+          this.zeroGain.gain.value = 0;
+          this.preRollChunks = [];
+          this.preRollSamples = 0;
+          this.activeCaptureChunks = [];
+          this.capturing = false;
+
+          const maxPreRollSamples = Math.round((this.sampleRate * PRE_ROLL_MS) / 1000);
+          this.processor.onaudioprocess = (ev) => {
+            if (!state.connected || state.muted) return;
+            const input = ev.inputBuffer.getChannelData(0);
+            const copy = new Float32Array(input.length);
+            copy.set(input);
+
+            this.preRollChunks.push(copy);
+            this.preRollSamples += copy.length;
+            while (this.preRollSamples > maxPreRollSamples && this.preRollChunks.length > 1) {
+              const dropped = this.preRollChunks.shift();
+              this.preRollSamples -= dropped.length;
+            }
+
+            if (this.capturing) {
+              this.activeCaptureChunks.push(copy);
+            }
+          };
+
+          this.source.connect(this.processor);
+          this.processor.connect(this.zeroGain);
+          this.zeroGain.connect(ctx.destination);
+
           this.timeData = new Float32Array(this.analyser.fftSize);
           this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
-          this.mimeType = this.pickMimeType();
           this.calSamples = [];
           this.calibratingUntil = performance.now() + 400;
           state.micAvailable = true;
           state.usingBrowserSttFallback = false;
           $('noMicPad').classList.add('hidden');
-          logTelemetry('MIC_OPEN', { mimeType: this.mimeType || 'default', aec: true });
+          logTelemetry('MIC_OPEN', { format: 'pcm-wav-16k', preRollMs: PRE_ROLL_MS, sampleRate: this.sampleRate, aec: true });
           this.startLoop();
           updateCallVisuals();
           return true;
@@ -1253,6 +1382,7 @@
       fallbackNoMic(msg) {
         state.micAvailable = false;
         state.recording = false;
+        this.capturing = false;
         $('noMicNotice').textContent = msg;
         $('noMicPad').classList.remove('hidden');
         this.startLoop(); // keep FFT waveform live for NPC speech
@@ -1263,12 +1393,21 @@
         this.stopRecording(true);
         this.stopBrowserStt();
         if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = null; }
+        if (this.processor) {
+          try { this.processor.onaudioprocess = null; this.processor.disconnect(); } catch {}
+          this.processor = null;
+        }
+        if (this.zeroGain) { try { this.zeroGain.disconnect(); } catch {} this.zeroGain = null; }
         if (this.source) { try { this.source.disconnect(); } catch {} this.source = null; }
         if (this.analyser) { try { this.analyser.disconnect(); } catch {} this.analyser = null; }
         if (this.stream) {
           this.stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
           this.stream = null;
         }
+        this.preRollChunks = [];
+        this.preRollSamples = 0;
+        this.activeCaptureChunks = [];
+        this.capturing = false;
         state.recording = false;
         state.transcribing = false;
       },
@@ -1286,51 +1425,33 @@
       },
 
       startRecording(isBargeIn = false) {
-        if (!this.stream || this.recorder || state.muted || !state.connected) return;
-        this.discardRecording = false;
-        this.chunks = [];
-        try {
-          const opts = this.mimeType ? { mimeType: this.mimeType } : undefined;
-          const rec = new MediaRecorder(this.stream, opts);
-          this.recorder = rec;
-          rec.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) this.chunks.push(ev.data);
-          };
-          rec.onstop = () => {
-            const wasDiscarded = this.discardRecording;
-            const blobType = rec.mimeType || this.mimeType || 'audio/webm';
-            const recordedMs = performance.now() - this.recordStartMs;
-            const chunks = this.chunks.slice();
-            this.recorder = null;
-            this.chunks = [];
-            state.recording = false;
-            updateCallVisuals();
-            if (wasDiscarded || !state.connected || recordedMs < 280 || chunks.length === 0) {
-              return;
-            }
-            const blob = new Blob(chunks, { type: blobType });
-            this.uploadAndTranscribe(blob, blobType);
-          };
-          rec.start(120);
-          this.recordStartMs = performance.now();
-          this.silenceMs = 0;
-          this.speechOnMs = 0;
-          state.recording = true;
-          if (isBargeIn) logTelemetry('ACOUSTIC_BARGE_IN', 'Caller spoke over NPC');
-          updateCallVisuals();
-        } catch (err) {
-          logTelemetry('REC_ERR', String(err));
-        }
+        if (!this.stream || this.capturing || state.muted || !state.connected) return;
+        // Seed capture with rolling 450ms pre-roll so the first syllable is never clipped
+        this.activeCaptureChunks = this.preRollChunks.slice();
+        this.capturing = true;
+        this.recordStartMs = performance.now();
+        this.silenceMs = 0;
+        this.speechOnMs = 0;
+        state.recording = true;
+        if (isBargeIn) logTelemetry('ACOUSTIC_BARGE_IN', 'Caller spoke over NPC (pre-roll preserved)');
+        updateCallVisuals();
       },
 
       stopRecording(discard = false) {
-        if (!this.recorder) return;
-        this.discardRecording = discard;
-        try {
-          if (this.recorder.state !== 'inactive') this.recorder.stop();
-        } catch {
-          this.recorder = null;
-          state.recording = false;
+        if (!this.capturing) return;
+        const recordedMs = performance.now() - this.recordStartMs;
+        const captured = this.activeCaptureChunks.slice();
+        this.activeCaptureChunks = [];
+        this.capturing = false;
+        state.recording = false;
+        updateCallVisuals();
+
+        if (discard || !state.connected || recordedMs < 280 || captured.length === 0) {
+          return;
+        }
+        const wavBlob = encodeWav16k(captured, this.sampleRate);
+        if (wavBlob) {
+          this.uploadAndTranscribe(wavBlob, 'audio/wav');
         }
       },
 
@@ -1346,7 +1467,7 @@
           const url = apiUrl(`/api/voice/stt?personaId=${encodeURIComponent(activePersonaId)}&lang=auto`);
           const res = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': mimeType || 'audio/webm' },
+            headers: { 'Content-Type': mimeType || 'audio/wav' },
             body: blob,
           });
           if (res.status === 503) {
@@ -1602,8 +1723,8 @@
       $('activeStt').textContent = caps.serverStt ? 'auto' : activeSttLang;
       const tailMs = Math.max(650, Math.min(1800, activeTurnMinSilence + 280));
       $('vadMetricsLabel').textContent = state.handsFree
-        ? `VAD tail: ${tailMs}ms${state.echoGuard ? ' · Guarded' : ' · Duplex'}`
-        : 'Push-to-Talk active';
+        ? `Pre-roll: ${PRE_ROLL_MS}ms · VAD tail: ${tailMs}ms${state.echoGuard ? ' · Guarded' : ' · Duplex'}`
+        : 'Push-to-Talk active (Pre-roll on)';
 
       const wf = $('waveform');
       wf.className = 'waveform';
@@ -1880,10 +2001,19 @@
       const myToken = ++state.dialToken;
       const callSid = `CA_SIM_${Date.now()}`;
       const isCallback = Boolean(customParams.callbackJobId);
+      sessionCorrections = 0;
 
-      // Start mic permission, greeting fetch & Whisper pre-warm concurrently with ringback
-      fetch(apiUrl('/api/voice/warmup'), { method: 'POST' }).catch(() => {});
-      const welcomePromise = fetchWelcomeGreeting(callSid, customParams);
+      // Start mic permission, greeting fetch & Whisper + greeting TTS pre-warm concurrently with ringback
+      const welcomePromise = fetchWelcomeGreeting(callSid, customParams).then((greeting) => {
+        fetch(apiUrl('/api/voice/warmup'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            greeting ? { greetingText: greeting, personaId: 'LOBBY' } : {},
+          ),
+        }).catch(() => {});
+        return greeting;
+      });
       const micPromise = LiveMicVad.open();
 
       if (isCallback) {
@@ -2023,10 +2153,19 @@
       };
 
       ws.onclose = () => {
+        const durSec = state.callStartMs ? Math.max(0, Math.floor((Date.now() - state.callStartMs) / 1000)) : 0;
+        const mm = String(Math.floor(durSec / 60)).padStart(2, '0');
+        const ss = String(durSec % 60).padStart(2, '0');
+        const personaLabel = $('activePersona').textContent || activePersonaId;
+        if (!wsErrored && durSec >= 0 && state.callStartMs > 0) {
+          $('postCallSummaryText').textContent = `Duration: ${mm}:${ss} · Persona: ${personaLabel} · ${sessionCorrections} correction${sessionCorrections === 1 ? '' : 's'} saved for your next call.`;
+          $('postCallSummary').classList.remove('hidden');
+        }
         state.connected = false;
         NeuralPlayer.cancel(false);
         LiveMicVad.close();
         stopCallTimer();
+        state.callStartMs = 0;
         state.keypadOpen = false;
         setConnState(wsErrored ? 'Error' : 'Idle');
         addBubble('sys', 'DISCONNECTED', 'Call ended');
@@ -2135,6 +2274,8 @@
       if (state.muted) {
         LiveMicVad.stopRecording(true);
         LiveMicVad.stopBrowserStt();
+        LiveMicVad.preRollChunks = [];
+        LiveMicVad.preRollSamples = 0;
       }
       updateCallVisuals();
     };
@@ -2206,12 +2347,24 @@
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space' && state.connected && state.npcSpeaking) {
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag !== 'input' && tag !== 'textarea') {
-          e.preventDefault();
-          triggerBargeIn(false);
-        }
+      if (!state.connected) return;
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.code === 'Space' && state.npcSpeaking) {
+        e.preventDefault();
+        triggerBargeIn(false);
+        return;
+      }
+      if (/^[0-9*#]$/.test(e.key)) {
+        e.preventDefault();
+        sendDtmf(e.key);
+        return;
+      }
+      if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        $('ctrlMute').click();
       }
     });
 
@@ -2247,6 +2400,8 @@
           } else if (msg.event === 'ttft') {
             $('ttftVal').textContent = `${msg.data.ttftMs}ms`;
           } else if (msg.event === 'correction_recorded') {
+            sessionCorrections += 1;
+            showCorrectionToast(msg.data);
             refreshProfile();
           } else if (msg.event === 'tts_provider_updated') {
             $('activeTts').textContent = msg.data.ttsProvider;

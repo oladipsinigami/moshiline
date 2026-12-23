@@ -30,6 +30,13 @@ const RAW_AUDIO_TYPES = [
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const MIN_AUDIO_BYTES = 800;
 
+const warmupBodySchema = z
+  .object({
+    greetingText: z.string().trim().min(1).max(1200).optional(),
+    personaId: z.string().trim().min(1).max(40).optional(),
+  })
+  .optional();
+
 export async function registerVoiceRoutes(
   app: FastifyInstance,
   deps: VoiceRouteDeps,
@@ -39,8 +46,10 @@ export async function registerVoiceRoutes(
   app.get('/api/voice/capabilities', async () => voiceService.getCapabilities());
 
   app.post('/api/voice/warmup', async (req, reply) => {
+    const parsed = warmupBodySchema.safeParse(req.body);
+    const opts = parsed.success ? parsed.data : undefined;
     try {
-      const result = await voiceService.warmup();
+      const result = await voiceService.warmup(opts);
       return reply.code(200).send(result);
     } catch (err) {
       req.log.warn({ err }, 'Voice warmup failed');
