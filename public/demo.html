@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MoshiLine — Judge Demo Trigger</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #0b0f17;
+      color: #e6edf7;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      padding: 20px;
+    }
+    .panel {
+      width: 100%;
+      max-width: 440px;
+      background: #131a26;
+      border: 1px solid #28354d;
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    p { margin: 0 0 20px; color: #8ea0bf; font-size: 14px; line-height: 1.5; }
+    label { display: block; font-size: 12px; color: #9db0d1; margin: 14px 0 6px; font-weight: 600; }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 11px 12px;
+      border-radius: 9px;
+      border: 1px solid #28354d;
+      background: #0b0f17;
+      color: #e6edf7;
+      font-size: 14px;
+    }
+    input:focus { outline: none; border-color: #38bdf8; }
+    button {
+      width: 100%;
+      margin-top: 20px;
+      padding: 12px;
+      border-radius: 9px;
+      border: none;
+      background: #38bdf8;
+      color: #05121d;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    button:hover { background: #7dd3fc; }
+    .msg { margin-top: 14px; font-size: 13px; padding: 10px 12px; border-radius: 8px; display: none; }
+    .msg.ok { display: block; background: rgba(16,185,129,0.16); border: 1px solid #10b981; color: #6ee7b7; }
+    .msg.err { display: block; background: rgba(239,68,68,0.16); border: 1px solid #ef4444; color: #fca5a5; }
+    .links { margin-top: 18px; text-align: center; font-size: 12px; }
+    .links a { color: #38bdf8; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h1>Call Me Now — MoshiLine</h1>
+    <p>Enter your phone number in E.164 format and the judge access code to receive a live Twilio Conversation Relay call from our 9-persona language tutor NPC.</p>
+
+    <form id="demoForm">
+      <label for="phoneNumber">Phone Number (E.164)</label>
+      <input id="phoneNumber" type="tel" placeholder="+14155550199" required />
+
+      <label for="accessCode">Demo Access Code</label>
+      <input id="accessCode" type="password" placeholder="Enter code from Devpost testing notes" required />
+
+      <button type="submit" id="submitBtn">Place Live Call</button>
+    </form>
+
+    <div class="msg" id="statusMsg"></div>
+    <div class="links">
+      No phone credit yet? <a href="/simulator">Open the $0 Browser Simulator →</a>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('demoForm');
+    const statusMsg = document.getElementById('statusMsg');
+    const btn = document.getElementById('submitBtn');
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      btn.disabled = true;
+      statusMsg.className = 'msg';
+      try {
+        const res = await fetch('/api/demo/call', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phoneNumber: document.getElementById('phoneNumber').value.trim(),
+            accessCode: document.getElementById('accessCode').value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusMsg.className = 'msg err';
+          statusMsg.textContent = data.error || 'Could not place call';
+        } else {
+          statusMsg.className = 'msg ok';
+          statusMsg.textContent = `Call initiated (${data.mode}) — SID: ${data.callSid}. Max duration: ${data.maxDurationSeconds}s.`;
+        }
+      } catch (err) {
+        statusMsg.className = 'msg err';
+        statusMsg.textContent = 'Network error while requesting call.';
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>

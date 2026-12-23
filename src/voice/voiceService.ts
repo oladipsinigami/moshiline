@@ -1,0 +1,609 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import readline from 'node:readline';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import OpenAI, { toFile } from 'openai';
+import type { AppEnv } from '../config/env.js';
+import type { PersonaDefinition, PersonaId, SessionPersonaKey } from '../config/personas.js';
+
+export interface EdgeVoiceSpec {
+  voice: string;
+  rate: string;
+  pitch: string;
+}
+
+export interface PersonaEdgeVoicePair {
+  target: EdgeVoiceSpec;
+  en: EdgeVoiceSpec;
+}
+
+/**
+ * Verified Microsoft Edge Neural voices for every MoshiLine persona and Lobby.
+ * Used for zero-cost natural neural TTS in /simulator when ELEVENLABS_API_KEY is unset.
+ */
+export const EDGE_VOICE_PROFILES: Record<SessionPersonaKey, PersonaEdgeVoicePair> = {
+  LOBBY: {
+    target: { voice: 'en-US-AndrewNeural', rate: '+0%', pitch: '+0Hz' },
+    en: { voice: 'en-US-AndrewNeural', rate: '+0%', pitch: '+0Hz' },
+  },
+  ja_yakuza: {
+    target: { voice: 'ja-JP-KeitaNeural', rate: '-4%', pitch: '-14Hz' },
+    en: { voice: 'en-US-GuyNeural', rate: '-2%', pitch: '-12Hz' },
+  },
+  ja_standard: {
+    target: { voice: 'ja-JP-NanamiNeural', rate: '+0%', pitch: '+2Hz' },
+    en: { voice: 'en-US-JennyNeural', rate: '+0%', pitch: '+0Hz' },
+  },
+  ja_slang: {
+    target: { voice: 'ja-JP-KeitaNeural', rate: '+16%', pitch: '+10Hz' },
+    en: { voice: 'en-US-ChristopherNeural', rate: '+10%', pitch: '+4Hz' },
+  },
+  es_pana: {
+    target: { voice: 'es-ES-AlvaroNeural', rate: '+16%', pitch: '+2Hz' },
+    en: { voice: 'en-US-SteffanNeural', rate: '+10%', pitch: '+2Hz' },
+  },
+  es_ejecutivo: {
+    target: { voice: 'es-ES-ElviraNeural', rate: '+0%', pitch: '+0Hz' },
+    en: { voice: 'en-US-AriaNeural', rate: '+0%', pitch: '+0Hz' },
+  },
+  es_socio: {
+    target: { voice: 'es-MX-JorgeNeural', rate: '+2%', pitch: '-2Hz' },
+    en: { voice: 'en-US-EricNeural', rate: '+0%', pitch: '-2Hz' },
+  },
+  zh_elder: {
+    target: { voice: 'zh-CN-YunyangNeural', rate: '-18%', pitch: '-16Hz' },
+    en: { voice: 'en-US-RogerNeural', rate: '-10%', pitch: '-10Hz' },
+  },
+  zh_pro: {
+    target: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+2%', pitch: '+0Hz' },
+    en: { voice: 'en-US-MichelleNeural', rate: '+0%', pitch: '+0Hz' },
+  },
+  zh_youth: {
+    target: { voice: 'zh-CN-XiaoyiNeural', rate: '+12%', pitch: '+12Hz' },
+    en: { voice: 'en-US-AnaNeural', rate: '+8%', pitch: '+8Hz' },
+  },
+};
+
+export interface SynthesizeRequest {
+  text: string;
+  lang?: string;
+  personaId?: string;
+  slow?: boolean;
+}
+
+export interface SynthesizeResult {
+  audio: Buffer;
+  contentType: string;
+  provider: string;
+  voice: string;
+  cached: boolean;
+}
+
+export interface TranscribeRequest {
+  audio: Buffer;
+  mimeType?: string;
+  personaId?: string;
+  langHint?: string;
+}
+
+export interface TranscribeResult {
+  text: string;
+  language: string | null;
+  provider: string;
+  durationMs: number;
+}
+
+export interface VoiceCapabilities {
+  ttsProvider: string;
+  sttProvider: string;
+  neuralTts: boolean;
+  serverStt: boolean;
+  llmProvider: string;
+}
+
+export interface VoiceServiceLike {
+  synthesize(req: SynthesizeRequest): Promise<SynthesizeResult>;
+  transcribe(req: TranscribeRequest): Promise<TranscribeResult>;
+  getCapabilities(): VoiceCapabilities;
+  warmup(): Promise<{ warmed: boolean; provider: string; loadMs?: number }>;
+  close(): void;
+}
+
+interface PendingRpc {
+  resolve: (value: Record<string, unknown>) => void;
+  reject: (reason: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface LoggerLike {
+  info: (msg: string) => void;
+  warn: (msg: string) => void;
+}
+
+const MAX_TTS_CACHE_ENTRIES = 120;
+const WORKER_SCRIPT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../scripts/voice_worker.py',
+);
+
+function parseSignedInt(raw: string, unit: string): number {
+  const m = raw.match(new RegExp(`^([+-]?\\d+)${unit}$`));
+  return m ? Number(m[1]) : 0;
+}
+
+function formatSigned(val: number, unit: string, min: number, max: number): string {
+  const clamped = Math.max(min, Math.min(max, Math.round(val)));
+  return `${clamped >= 0 ? '+' : ''}${clamped}${unit}`;
+}
+
+function extractTagProsody(rawText: string, base: EdgeVoiceSpec, forceSlow?: boolean): {
+  cleanText: string;
+  rate: string;
+  pitch: string;
+} {
+  let rateVal = parseSignedInt(base.rate, '%');
+  let pitchVal = parseSignedInt(base.pitch, 'Hz');
+  let slowApplied = false;
+
+  const tags = [...rawText.matchAll(/\[([^\[\]]*)\]/g)].map((m) => m[1].trim().toLowerCase());
+  for (const tag of tags) {
+    if (tag.includes('slow, low voice')) {
+      rateVal = Math.min(rateVal, -20);
+      pitchVal = Math.min(pitchVal, -16);
+      slowApplied = true;
+    } else if (tag.includes('slow')) {
+      rateVal = Math.min(rateVal, -22);
+      slowApplied = true;
+    } else if (tag.includes('fast') || tag.includes('brisk')) {
+      rateVal = Math.max(rateVal, 16);
+    } else if (tag.includes('gruff') || tag.includes('stern')) {
+      pitchVal = Math.min(pitchVal, -14);
+    } else if (tag.includes('excited') || tag.includes('cheerful')) {
+      rateVal = Math.max(rateVal, 12);
+      pitchVal = Math.max(pitchVal, 10);
+    }
+  }
+
+  if (forceSlow && !slowApplied) {
+    rateVal = Math.min(rateVal, -22);
+  }
+
+  const cleanText = rawText
+    .replace(/\[[^\[\]]*\]/g, '')
+    .replace(/\*+/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return {
+    cleanText,
+    rate: formatSigned(rateVal, '%', -45, 45),
+    pitch: formatSigned(pitchVal, 'Hz', -30, 30),
+  };
+}
+
+function resolveMimeExtension(mimeType?: string): string {
+  const mime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  if (mime === 'audio/ogg') return '.ogg';
+  if (mime === 'audio/wav' || mime === 'audio/wave' || mime === 'audio/x-wav') return '.wav';
+  if (mime === 'audio/mp4' || mime === 'audio/x-m4a' || mime === 'audio/aac') return '.m4a';
+  if (mime === 'audio/mpeg' || mime === 'audio/mp3') return '.mp3';
+  return '.webm';
+}
+
+function normalizePersonaKey(personaId?: string): SessionPersonaKey {
+  if (!personaId || personaId === 'LOBBY') return 'LOBBY';
+  if (personaId in EDGE_VOICE_PROFILES) return personaId as SessionPersonaKey;
+  return 'LOBBY';
+}
+
+export class VoiceUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'VoiceUnavailableError';
+  }
+}
+
+export class VoiceService implements VoiceServiceLike {
+  private readonly env: AppEnv;
+  private readonly personas: Record<PersonaId, PersonaDefinition>;
+  private readonly llmProviderName: string;
+  private readonly logger?: LoggerLike;
+  private readonly openaiClient: OpenAI | null;
+  private readonly ttsCache = new Map<
+    string,
+    { audio: Buffer; contentType: string; provider: string; voice: string }
+  >();
+
+  private worker: ChildProcessWithoutNullStreams | null = null;
+  private workerRl: readline.Interface | null = null;
+  private pending = new Map<number, PendingRpc>();
+  private nextReqId = 1;
+  private closed = false;
+
+  constructor(deps: {
+    env: AppEnv;
+    personas: Record<PersonaId, PersonaDefinition>;
+    llmProviderName: string;
+    logger?: LoggerLike;
+  }) {
+    this.env = deps.env;
+    this.personas = deps.personas;
+    this.llmProviderName = deps.llmProviderName;
+    this.logger = deps.logger;
+    this.openaiClient = deps.env.OPENAI_API_KEY
+      ? new OpenAI({ apiKey: deps.env.OPENAI_API_KEY })
+      : null;
+  }
+
+  getCapabilities(): VoiceCapabilities {
+    const ttsProvider = this.env.ELEVENLABS_API_KEY
+      ? 'elevenlabs'
+      : this.env.LOCAL_VOICE_ENABLED
+        ? 'edge-tts'
+        : 'browser_tts';
+    const sttProvider = this.env.OPENAI_API_KEY
+      ? 'openai-whisper'
+      : this.env.DEEPGRAM_API_KEY
+        ? 'deepgram'
+        : this.env.LOCAL_VOICE_ENABLED
+          ? 'faster-whisper'
+          : 'browser_stt';
+
+    return {
+      ttsProvider,
+      sttProvider,
+      neuralTts: ttsProvider !== 'browser_tts',
+      serverStt: sttProvider !== 'browser_stt',
+      llmProvider: this.llmProviderName,
+    };
+  }
+
+  private getCacheKey(text: string, lang: string, personaKey: SessionPersonaKey, slow: boolean, provider: string): string {
+    return `${provider}|${personaKey}|${lang}|${slow ? '1' : '0'}|${text}`;
+  }
+
+  private setCache(
+    key: string,
+    val: { audio: Buffer; contentType: string; provider: string; voice: string },
+  ): void {
+    if (this.ttsCache.has(key)) this.ttsCache.delete(key);
+    this.ttsCache.set(key, val);
+    while (this.ttsCache.size > MAX_TTS_CACHE_ENTRIES) {
+      const oldest = this.ttsCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.ttsCache.delete(oldest);
+    }
+  }
+
+  private getCache(key: string) {
+    const hit = this.ttsCache.get(key);
+    if (!hit) return undefined;
+    // Refresh LRU order
+    this.ttsCache.delete(key);
+    this.ttsCache.set(key, hit);
+    return hit;
+  }
+
+  private ensureWorker(): ChildProcessWithoutNullStreams {
+    if (this.closed) {
+      throw new VoiceUnavailableError('VoiceService is closed');
+    }
+    if (this.worker && !this.worker.killed && this.worker.exitCode === null) {
+      return this.worker;
+    }
+
+    const child = spawn(this.env.LOCAL_VOICE_PYTHON, [WORKER_SCRIPT], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, PYTHONUNBUFFERED: '1' },
+    });
+
+    const rl = readline.createInterface({ input: child.stdout });
+    rl.on('line', (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(trimmed) as Record<string, unknown>;
+      } catch {
+        this.logger?.warn(`voice_worker emitted non-JSON stdout: ${trimmed.slice(0, 120)}`);
+        return;
+      }
+      const id = typeof msg.id === 'number' ? msg.id : -1;
+      const entry = this.pending.get(id);
+      if (!entry) return;
+      this.pending.delete(id);
+      clearTimeout(entry.timer);
+      if (msg.ok === true) {
+        entry.resolve(msg);
+      } else {
+        entry.reject(new Error(String(msg.error || 'Voice worker error')));
+      }
+    });
+
+    child.stderr.on('data', (buf: Buffer) => {
+      const txt = buf.toString('utf8').trim();
+      if (txt) this.logger?.warn(`voice_worker stderr: ${txt.slice(0, 240)}`);
+    });
+
+    const onExit = (reason: string) => {
+      if (this.worker === child) {
+        this.worker = null;
+        this.workerRl?.close();
+        this.workerRl = null;
+      }
+      for (const [id, entry] of this.pending.entries()) {
+        clearTimeout(entry.timer);
+        entry.reject(new Error(`voice_worker exited: ${reason}`));
+        this.pending.delete(id);
+      }
+    };
+
+    child.on('exit', (code, sig) => onExit(`code=${code ?? 'null'} sig=${sig ?? 'null'}`));
+    child.on('error', (err) => onExit(err.message));
+
+    this.worker = child;
+    this.workerRl = rl;
+    this.logger?.info(`Spawned voice_worker (${this.env.LOCAL_VOICE_PYTHON} ${WORKER_SCRIPT})`);
+    return child;
+  }
+
+  private callWorker(payload: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
+    const child = this.ensureWorker();
+    const id = this.nextReqId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`voice_worker timeout after ${timeoutMs}ms for cmd=${String(payload.cmd)}`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      child.stdin.write(`${JSON.stringify({ ...payload, id })}\n`, (err) => {
+        if (err) {
+          this.pending.delete(id);
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
+    });
+  }
+
+  private async synthesizeElevenLabs(
+    cleanText: string,
+    personaKey: SessionPersonaKey,
+  ): Promise<{ audio: Buffer; contentType: string; provider: string; voice: string }> {
+    const voiceId =
+      personaKey === 'LOBBY'
+        ? this.env.VOICE_LOBBY || 'UgBBYS2sOqTuMpoF3BR0'
+        : this.personas[personaKey].voice.elevenLabsVoiceId;
+
+    const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=mp3_44100_128`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'xi-api-key': this.env.ELEVENLABS_API_KEY!,
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg',
+      },
+      body: JSON.stringify({
+        text: cleanText,
+        model_id: 'eleven_multilingual_v2',
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`ElevenLabs HTTP ${res.status}: ${await res.text().catch(() => 'error')}`);
+    }
+    const arr = await res.arrayBuffer();
+    return {
+      audio: Buffer.from(arr),
+      contentType: 'audio/mpeg',
+      provider: 'elevenlabs',
+      voice: voiceId,
+    };
+  }
+
+  async synthesize(req: SynthesizeRequest): Promise<SynthesizeResult> {
+    const personaKey = normalizePersonaKey(req.personaId);
+    const lang = (req.lang || 'en-US').trim();
+    const isEnglish = lang.toLowerCase().startsWith('en');
+    const pair = EDGE_VOICE_PROFILES[personaKey];
+    const baseSpec = isEnglish ? pair.en : pair.target;
+    const { cleanText, rate, pitch } = extractTagProsody(req.text, baseSpec, req.slow);
+    if (!cleanText) {
+      throw new Error('Text is empty after stripping TTS tags');
+    }
+
+    const preferElevenLabs = Boolean(this.env.ELEVENLABS_API_KEY);
+    if (!preferElevenLabs && !this.env.LOCAL_VOICE_ENABLED) {
+      throw new VoiceUnavailableError('No server TTS engine configured');
+    }
+
+    const cacheKey = this.getCacheKey(
+      cleanText,
+      lang,
+      personaKey,
+      Boolean(req.slow),
+      preferElevenLabs ? 'el' : `edge:${rate}:${pitch}`,
+    );
+    const cached = this.getCache(cacheKey);
+    if (cached) {
+      return { ...cached, cached: true };
+    }
+
+    if (preferElevenLabs) {
+      try {
+        const result = await this.synthesizeElevenLabs(cleanText, personaKey);
+        this.setCache(cacheKey, result);
+        return { ...result, cached: false };
+      } catch (err) {
+        this.logger?.warn(`ElevenLabs TTS failed, falling back to edge-tts: ${(err as Error).message}`);
+        if (!this.env.LOCAL_VOICE_ENABLED) {
+          throw new VoiceUnavailableError((err as Error).message);
+        }
+      }
+    }
+
+    const resp = await this.callWorker(
+      {
+        cmd: 'tts',
+        text: cleanText,
+        voice: baseSpec.voice,
+        rate,
+        pitch,
+      },
+      15000,
+    );
+    const b64 = String(resp.audioBase64 || '');
+    if (!b64) {
+      throw new VoiceUnavailableError('edge-tts returned empty audio');
+    }
+    const result = {
+      audio: Buffer.from(b64, 'base64'),
+      contentType: String(resp.contentType || 'audio/mpeg'),
+      provider: 'edge-tts',
+      voice: String(resp.voice || baseSpec.voice),
+    };
+    this.setCache(cacheKey, result);
+    return { ...result, cached: false };
+  }
+
+  private buildInitialPrompt(personaKey: SessionPersonaKey): string {
+    if (personaKey === 'LOBBY') {
+      return 'MoshiLine, Takeshi, Haruka, Ren, Mateo, Elena, Carlos, Master Lin, Mei, Xiao Bao, Japanese, Spanish, Mandarin, wa vs ga.';
+    }
+    const p = this.personas[personaKey];
+    const hintText = p.hints.slice(0, 10).join(', ');
+    return `MoshiLine ${p.languageName} tutoring with ${p.name}. Common words: ${hintText}. Caller may speak English or ${p.languageName}.`;
+  }
+
+  async transcribe(req: TranscribeRequest): Promise<TranscribeResult> {
+    const personaKey = normalizePersonaKey(req.personaId);
+    const ext = resolveMimeExtension(req.mimeType);
+    const prompt = this.buildInitialPrompt(personaKey);
+    const rawHint = (req.langHint || '').trim();
+    const useAuto = !rawHint || rawHint.toLowerCase() === 'auto';
+    const t0 = Date.now();
+
+    // Priority 1: OpenAI Whisper
+    if (this.openaiClient) {
+      try {
+        const file = await toFile(req.audio, `speech${ext}`, {
+          type: req.mimeType || 'audio/webm',
+        });
+        const resp = await this.openaiClient.audio.transcriptions.create({
+          file,
+          model: 'whisper-1',
+          prompt,
+          ...(useAuto ? {} : { language: rawHint.split('-')[0].toLowerCase() }),
+        });
+        return {
+          text: (resp.text || '').trim(),
+          language: useAuto ? null : rawHint,
+          provider: 'openai-whisper',
+          durationMs: Date.now() - t0,
+        };
+      } catch (err) {
+        this.logger?.warn(`OpenAI Whisper failed, trying fallback: ${(err as Error).message}`);
+      }
+    }
+
+    // Priority 2: Deepgram REST
+    if (this.env.DEEPGRAM_API_KEY) {
+      try {
+        const res = await fetch(
+          'https://api.deepgram.com/v1/listen?model=nova-3&detect_language=true&smart_format=true',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Token ${this.env.DEEPGRAM_API_KEY}`,
+              'Content-Type': req.mimeType || 'audio/webm',
+            },
+            body: new Uint8Array(req.audio),
+          },
+        );
+        if (!res.ok) {
+          throw new Error(`Deepgram HTTP ${res.status}`);
+        }
+        const json = (await res.json()) as {
+          results?: {
+            channels?: Array<{
+              detected_language?: string;
+              alternatives?: Array<{ transcript?: string }>;
+            }>;
+          };
+        };
+        const ch = json.results?.channels?.[0];
+        return {
+          text: (ch?.alternatives?.[0]?.transcript || '').trim(),
+          language: ch?.detected_language || null,
+          provider: 'deepgram',
+          durationMs: Date.now() - t0,
+        };
+      } catch (err) {
+        this.logger?.warn(`Deepgram STT failed, trying fallback: ${(err as Error).message}`);
+      }
+    }
+
+    // Priority 3: Local persistent faster-whisper
+    if (!this.env.LOCAL_VOICE_ENABLED) {
+      throw new VoiceUnavailableError('No server STT engine configured');
+    }
+
+    const resp = await this.callWorker(
+      {
+        cmd: 'stt',
+        audioBase64: req.audio.toString('base64'),
+        ext,
+        language: useAuto ? null : rawHint,
+        initialPrompt: prompt,
+        model: this.env.LOCAL_WHISPER_MODEL,
+      },
+      25000,
+    );
+
+    return {
+      text: String(resp.text || '').trim(),
+      language: typeof resp.language === 'string' ? resp.language : null,
+      provider: 'faster-whisper',
+      durationMs: typeof resp.durationMs === 'number' ? resp.durationMs : Date.now() - t0,
+    };
+  }
+
+  async warmup(): Promise<{ warmed: boolean; provider: string; loadMs?: number }> {
+    const caps = this.getCapabilities();
+    if (this.env.OPENAI_API_KEY || this.env.DEEPGRAM_API_KEY || !this.env.LOCAL_VOICE_ENABLED) {
+      return { warmed: true, provider: caps.sttProvider };
+    }
+    const resp = await this.callWorker(
+      {
+        cmd: 'warmup',
+        model: this.env.LOCAL_WHISPER_MODEL,
+      },
+      60000,
+    );
+    return {
+      warmed: true,
+      provider: 'faster-whisper',
+      loadMs: typeof resp.loadMs === 'number' ? resp.loadMs : undefined,
+    };
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const [id, entry] of this.pending.entries()) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error('VoiceService closed'));
+      this.pending.delete(id);
+    }
+    if (this.workerRl) {
+      this.workerRl.close();
+      this.workerRl = null;
+    }
+    if (this.worker) {
+      try {
+        this.worker.kill('SIGTERM');
+      } catch {
+        // Ignore already exited
+      }
+      this.worker = null;
+    }
+  }
+}
