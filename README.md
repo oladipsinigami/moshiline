@@ -15,9 +15,15 @@ Practice **live with your real microphone, full-duplex acoustic barge-in, neural
 ./scripts/start-free-call.sh
 ```
 
-### Windows PowerShell (1 command)
+### Windows PowerShell (1 command — installs everything automatically)
 ```powershell
-.\scripts\start-free-call.ps1
+irm https://raw.githubusercontent.com/oladipsinigami/moshiline/main/scripts/setup-pc.ps1 | iex
+```
+Installs any missing prerequisites via `winget` (**Git**, **Node.js LTS**, **Python 3.12**, and optional **Ollama**), clones MoshiLine into `$HOME\moshiline`, installs `edge-tts` + `faster-whisper`, builds the server, starts it on `http://127.0.0.1:8080/simulator`, and opens your browser automatically.
+
+If you already cloned the repo:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-free-call.ps1
 ```
 
 Each launcher creates `.venv`, installs `edge-tts` + `faster-whisper`, installs Node packages if missing, builds `dist/`, starts MoshiLine on `http://127.0.0.1:8080/simulator`, and opens your browser automatically.
