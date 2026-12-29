@@ -121,6 +121,15 @@ flowchart LR
 
 ---
 
+### Twilio Free Trial + WebRTC Setup (Zero Upgrade Required)
+Using a free Twilio trial account? Wire **Twilio Voice JS SDK (`@twilio/voice-sdk`)** so any caller worldwide can dial directly into live **Twilio Conversation Relay** from `/demo` without verified-caller-ID blocks:
+1. Copy `TWILIO_ACCOUNT_SID` (and `TWILIO_AUTH_TOKEN` + trial `TWILIO_PHONE_NUMBER` if also testing PSTN) from your Twilio Console dashboard.
+2. In **Account → API keys & tokens**, create a **Standard** API key and copy `TWILIO_API_KEY` (`SK...`) and `TWILIO_API_SECRET`.
+3. In **Voice → Manage → TwiML Apps**, create an app pointing **Voice Request URL** to `POST https://<your-domain>/twiml` and copy `TWILIO_TWIML_APP_SID` (`AP...`).
+4. Paste those values into `.env` (or Render secrets) and open `/demo` — the **Twilio WebRTC** tab activates automatically with live DTMF (`1–9`, `*`, `0`, `#`), mute, and incoming callback support.
+
+---
+
 ## Scripts
 
 - `npm run dev` — Start server with live reload (`tsx watch`)

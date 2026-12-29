@@ -126,4 +126,77 @@ describe('Demo routes: /favicon.ico and /api/sim/events SSE stream', () => {
       }
     }
   });
+
+  it('reports twilioWebrtcConfigured on /health, serves /vendor/twilio.min.js, and issues valid AccessTokens on /api/twilio/token', async () => {
+    instance = await createServer({
+      env: loadEnv({ NODE_ENV: 'test', LLM_PROVIDER: 'mock', DEMO_ACCESS_CODE: 'secret-code' }),
+      logger: false,
+    });
+
+    const healthOff = await instance.app.inject({ method: 'GET', url: '/health' });
+    expect(healthOff.statusCode).toBe(200);
+    expect(healthOff.json()).toMatchObject({ twilioWebrtcConfigured: false });
+
+    const sdkRes = await instance.app.inject({ method: 'GET', url: '/vendor/twilio.min.js' });
+    expect(sdkRes.statusCode).toBe(200);
+    expect(sdkRes.headers['content-type']).toContain('application/javascript');
+    expect(sdkRes.payload.length).toBeGreaterThan(10000);
+
+    const unauth = await instance.app.inject({
+      method: 'POST',
+      url: '/api/twilio/token',
+      payload: { accessCode: 'wrong' },
+    });
+    expect(unauth.statusCode).toBe(401);
+
+    const notCfg = await instance.app.inject({
+      method: 'POST',
+      url: '/api/twilio/token',
+      payload: { accessCode: 'secret-code' },
+    });
+    expect(notCfg.statusCode).toBe(503);
+
+    await instance.app.close();
+    instance = await createServer({
+      env: loadEnv({
+        NODE_ENV: 'test',
+        LLM_PROVIDER: 'mock',
+        DEMO_ACCESS_CODE: 'secret-code',
+        TWILIO_ACCOUNT_SID: 'AC00000000000000000000000000000000',
+        TWILIO_API_KEY: 'SK00000000000000000000000000000000',
+        TWILIO_API_SECRET: 'test_api_secret_value_123456',
+        TWILIO_TWIML_APP_SID: 'AP00000000000000000000000000000000',
+      }),
+      logger: false,
+    });
+
+    const healthOn = await instance.app.inject({ method: 'GET', url: '/health' });
+    expect(healthOn.json()).toMatchObject({ twilioWebrtcConfigured: true });
+
+    const tokenRes = await instance.app.inject({
+      method: 'POST',
+      url: '/api/twilio/token',
+      payload: { accessCode: 'secret-code', identity: 'judge_test_1' },
+    });
+    expect(tokenRes.statusCode).toBe(200);
+    const body = tokenRes.json() as { ok: boolean; token: string; identity: string; ttlSeconds: number };
+    expect(body.ok).toBe(true);
+    expect(body.identity).toBe('judge_test_1');
+    expect(body.ttlSeconds).toBe(1800);
+
+    const parts = body.token.split('.');
+    expect(parts.length).toBe(3);
+    const payloadJson = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+      grants?: {
+        identity?: string;
+        voice?: {
+          incoming?: { allow?: boolean };
+          outgoing?: { application_sid?: string };
+        };
+      };
+    };
+    expect(payloadJson.grants?.identity).toBe('judge_test_1');
+    expect(payloadJson.grants?.voice?.outgoing?.application_sid).toBe('AP00000000000000000000000000000000');
+    expect(payloadJson.grants?.voice?.incoming?.allow).toBe(true);
+  });
 });

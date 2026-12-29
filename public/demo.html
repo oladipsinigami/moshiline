@@ -48,6 +48,7 @@
       flex-direction: column;
       -webkit-font-smoothing: antialiased;
     }
+    .hidden { display: none !important; }
     .header {
       width: 100%;
       max-width: 1080px;
@@ -90,7 +91,7 @@
       width: 100%;
       max-width: 720px;
       margin: 0 auto;
-      padding: 36px 24px 56px;
+      padding: 20px 24px 48px;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -99,25 +100,25 @@
     }
     h1 {
       font-family: var(--font-display);
-      font-size: clamp(2.6rem, 6.2vw, 4.4rem);
+      font-size: clamp(2.4rem, 5.8vw, 4.1rem);
       font-weight: 700;
       line-height: 0.98;
       letter-spacing: -0.04em;
-      margin: 0 0 18px;
+      margin: 0 0 14px;
       color: var(--ink);
     }
     .subtitle {
-      margin: 0 0 28px;
-      max-width: 48ch;
+      margin: 0 0 20px;
+      max-width: 50ch;
       color: var(--muted);
-      font-size: 16px;
+      font-size: 15px;
       line-height: 1.55;
     }
     .mode-pill {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      margin-bottom: 28px;
+      margin-bottom: 22px;
       padding: 6px 14px;
       border-radius: 999px;
       font-size: 13px;
@@ -143,9 +144,37 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 20px;
-      padding: 28px;
+      padding: 22px 24px 24px;
       text-align: left;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+    }
+    .tab-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 160ms var(--ease), color 160ms var(--ease);
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn.active {
+      background: var(--surface-2);
+      color: var(--ink);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
     }
     label {
       display: block;
@@ -154,10 +183,10 @@
       color: var(--muted);
       margin: 0 0 7px;
     }
-    label + input { margin-bottom: 18px; }
+    label + input { margin-bottom: 16px; }
     input {
       width: 100%;
-      padding: 13px 14px;
+      padding: 12px 14px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--bg);
@@ -173,28 +202,135 @@
       border-color: var(--accent);
       background: #141210;
     }
-    button[type="submit"] {
+    .cta-btn {
       width: 100%;
-      margin-top: 6px;
-      padding: 14px 18px;
+      margin-top: 4px;
+      padding: 13px 18px;
       border-radius: 10px;
       border: none;
       background: var(--accent);
       color: var(--accent-ink);
       font-family: var(--font-display);
       font-weight: 600;
-      font-size: 16px;
+      font-size: 15px;
       letter-spacing: -0.01em;
       cursor: pointer;
       transition: background-color 160ms var(--ease), transform 140ms var(--ease);
     }
-    button[type="submit"]:hover:not(:disabled) { background: var(--accent-hover); }
-    button[type="submit"]:active:not(:disabled) { transform: scale(0.985); }
-    button[type="submit"]:disabled { opacity: 0.6; cursor: not-allowed; }
-    .msg {
-      margin-top: 16px;
-      font-size: 14px;
+    .cta-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .cta-btn:active:not(:disabled) { transform: scale(0.985); }
+    .cta-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .cta-btn.ok { background: var(--ok); color: #F5FFF9; }
+    .setup-note {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--warn-ink);
+      background: var(--warn-soft);
+      border: 1px solid rgba(217, 155, 38, 0.4);
+      border-radius: 10px;
       padding: 12px 14px;
+      margin-bottom: 16px;
+    }
+    .setup-note code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--ink);
+    }
+    .call-bar {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .call-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    .call-state {
+      font-weight: 600;
+      color: var(--ok-ink);
+    }
+    .call-timer {
+      font-family: var(--font-display);
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .call-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .sec-btn {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
+    }
+    .sec-btn:hover { border-color: var(--ink); }
+    .sec-btn.active { border-color: var(--warn); background: var(--warn-soft); color: var(--warn-ink); }
+    .sec-btn.danger { border-color: rgba(220, 76, 65, 0.65); background: var(--err-soft); color: var(--err-ink); }
+    .dtmf-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+    .dtmf-key {
+      padding: 9px 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      cursor: pointer;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease), transform 120ms var(--ease);
+    }
+    .dtmf-key:hover { border-color: var(--accent); background: var(--surface-2); }
+    .dtmf-key:active { transform: scale(0.95); }
+    .dtmf-key .n {
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .dtmf-key[data-digit="1"] { border-color: rgba(232, 74, 39, 0.6); }
+    .dtmf-key[data-digit="1"] .n { color: var(--accent-hover); }
+    .dtmf-key .l {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.2;
+    }
+    .incoming-bar {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 12px;
+      background: var(--ok-soft);
+      border: 1px solid rgba(31, 157, 107, 0.6);
+      text-align: center;
+    }
+    .incoming-bar p {
+      margin: 0 0 10px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ok-ink);
+    }
+    .msg {
+      margin-top: 14px;
+      font-size: 13px;
+      padding: 11px 13px;
       border-radius: 10px;
       display: none;
       line-height: 1.45;
@@ -215,13 +351,13 @@
     .dial-preview {
       width: 100%;
       max-width: 540px;
-      margin-top: 28px;
-      padding-top: 20px;
+      margin-top: 22px;
+      padding-top: 18px;
       border-top: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 10px 22px;
+      gap: 8px 20px;
       font-size: 14px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
@@ -233,7 +369,7 @@
       margin-right: 4px;
     }
     .sim-row {
-      margin-top: 18px;
+      margin-top: 14px;
       font-size: 14px;
       color: var(--muted);
     }
@@ -250,8 +386,8 @@
     }
     @media (max-width: 520px) {
       .header { padding: 16px; }
-      .stage { padding: 24px 16px 40px; }
-      .desk { padding: 22px 18px; }
+      .stage { padding: 18px 16px 36px; }
+      .desk { padding: 18px 16px 20px; }
     }
     @media (prefers-reduced-motion: reduce) {
       * { transition-duration: 0.01ms !important; }
@@ -269,22 +405,76 @@
 
   <main class="stage">
     <h1>Call Takeshi right now</h1>
-    <p class="subtitle">Practice real spoken Japanese, Spanish, or Mandarin over a live Twilio phone call. Get corrected mid-sentence in the same voice, then receive a verified grammar callback.</p>
+    <p class="subtitle">Practice real spoken Japanese, Spanish, or Mandarin over live Twilio Conversation Relay. Works from any browser on a free trial account or directly by phone.</p>
 
     <div id="modePill" class="mode-pill">Checking server status...</div>
 
     <div class="desk">
-      <form id="demoForm">
-        <label for="phoneNumber">Phone number (E.164)</label>
-        <input id="phoneNumber" type="tel" placeholder="+14155550199" autocomplete="tel" required />
+      <div class="tab-switch" role="tablist" aria-label="Call method">
+        <button id="tabWebrtc" type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="panelWebrtc">Twilio WebRTC</button>
+        <button id="tabPstn" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panelPstn">Phone call (PSTN)</button>
+      </div>
 
-        <label for="accessCode">Judge access code</label>
-        <input id="accessCode" type="password" placeholder="Enter code from Devpost testing notes" required />
+      <section id="panelWebrtc" role="tabpanel" aria-labelledby="tabWebrtc">
+        <div id="webrtcSetupNote" class="setup-note hidden">
+          Twilio WebRTC is ready once you add <code>TWILIO_API_KEY</code>, <code>TWILIO_API_SECRET</code>, and <code>TWILIO_TWIML_APP_SID</code> (plus <code>TWILIO_ACCOUNT_SID</code>) in <code>.env</code>. You can still test offline in the browser simulator below.
+        </div>
 
-        <button type="submit" id="submitBtn">Place live call</button>
-      </form>
+        <form id="webrtcForm">
+          <label for="webrtcAccessCode">Judge access code</label>
+          <input id="webrtcAccessCode" type="password" placeholder="Enter code from Devpost testing notes" required />
+          <button type="submit" id="btnWebrtcCall" class="cta-btn">Call Takeshi via Twilio</button>
+        </form>
 
-      <div class="msg" id="statusMsg" role="status" aria-live="polite"></div>
+        <div id="incomingBar" class="incoming-bar hidden" role="alert">
+          <p>Incoming verified callback from MoshiLine</p>
+          <div class="call-actions" style="margin-bottom:0;">
+            <button id="btnWebrtcAccept" type="button" class="cta-btn ok" style="margin-top:0;padding:10px;">Answer</button>
+            <button id="btnWebrtcReject" type="button" class="sec-btn danger">Decline</button>
+          </div>
+        </div>
+
+        <div id="webrtcActiveBar" class="call-bar hidden">
+          <div class="call-meta">
+            <span id="webrtcState" class="call-state">Connected</span>
+            <span id="webrtcTimer" class="call-timer">00:00</span>
+          </div>
+          <div class="call-actions">
+            <button id="btnWebrtcMute" type="button" class="sec-btn">Mute</button>
+            <button id="btnWebrtcHangup" type="button" class="sec-btn danger">Hang up</button>
+          </div>
+          <div class="dtmf-grid" aria-label="Twilio DTMF keypad">
+            <button type="button" class="dtmf-key" data-digit="1"><span class="n">1</span><span class="l">Takeshi</span></button>
+            <button type="button" class="dtmf-key" data-digit="2"><span class="n">2</span><span class="l">Haruka</span></button>
+            <button type="button" class="dtmf-key" data-digit="3"><span class="n">3</span><span class="l">Ren</span></button>
+            <button type="button" class="dtmf-key" data-digit="4"><span class="n">4</span><span class="l">Mateo</span></button>
+            <button type="button" class="dtmf-key" data-digit="5"><span class="n">5</span><span class="l">Elena</span></button>
+            <button type="button" class="dtmf-key" data-digit="6"><span class="n">6</span><span class="l">Carlos</span></button>
+            <button type="button" class="dtmf-key" data-digit="7"><span class="n">7</span><span class="l">Lin</span></button>
+            <button type="button" class="dtmf-key" data-digit="8"><span class="n">8</span><span class="l">Mei</span></button>
+            <button type="button" class="dtmf-key" data-digit="9"><span class="n">9</span><span class="l">Xiao Bao</span></button>
+            <button type="button" class="dtmf-key" data-digit="*"><span class="n">*</span><span class="l">Lobby</span></button>
+            <button type="button" class="dtmf-key" data-digit="0"><span class="n">0</span><span class="l">English</span></button>
+            <button type="button" class="dtmf-key" data-digit="#"><span class="n">#</span><span class="l">Slower</span></button>
+          </div>
+        </div>
+
+        <div class="msg" id="webrtcStatusMsg" role="status" aria-live="polite"></div>
+      </section>
+
+      <section id="panelPstn" class="hidden" role="tabpanel" aria-labelledby="tabPstn">
+        <form id="demoForm">
+          <label for="phoneNumber">Phone number (E.164)</label>
+          <input id="phoneNumber" type="tel" placeholder="+14155550199" autocomplete="tel" required />
+
+          <label for="accessCode">Judge access code</label>
+          <input id="accessCode" type="password" placeholder="Enter code from Devpost testing notes" required />
+
+          <button type="submit" id="submitBtn" class="cta-btn">Place live call</button>
+        </form>
+
+        <div class="msg" id="statusMsg" role="status" aria-live="polite"></div>
+      </section>
     </div>
 
     <div class="dial-preview" aria-label="Featured persona keypad shortcuts">
@@ -295,35 +485,70 @@
     </div>
 
     <div class="sim-row">
-      Testing without phone credit? <a id="simLink" href="./simulator">Try the browser phone simulator</a>
+      Testing without Twilio keys? <a id="simLink" href="./simulator">Try the browser phone simulator</a>
     </div>
   </main>
 
+  <script src="./vendor/twilio.min.js" defer></script>
   <script>
     const BASE_PATH = location.pathname.replace(/\/(public\/)?demo(\.html)?\/?$/, '').replace(/\/+$/, '');
     const apiUrl = (path) => `${BASE_PATH}${path}`;
     document.getElementById('simLink').setAttribute('href', apiUrl('/simulator'));
 
-    const form = document.getElementById('demoForm');
-    const statusMsg = document.getElementById('statusMsg');
-    const btn = document.getElementById('submitBtn');
     const modePill = document.getElementById('modePill');
+    const tabWebrtc = document.getElementById('tabWebrtc');
+    const tabPstn = document.getElementById('tabPstn');
+    const panelWebrtc = document.getElementById('panelWebrtc');
+    const panelPstn = document.getElementById('panelPstn');
+    const webrtcSetupNote = document.getElementById('webrtcSetupNote');
+
+    function setTab(which) {
+      const isWebrtc = which === 'webrtc';
+      tabWebrtc.classList.toggle('active', isWebrtc);
+      tabWebrtc.setAttribute('aria-selected', String(isWebrtc));
+      tabPstn.classList.toggle('active', !isWebrtc);
+      tabPstn.setAttribute('aria-selected', String(!isWebrtc));
+      panelWebrtc.classList.toggle('hidden', !isWebrtc);
+      panelPstn.classList.toggle('hidden', isWebrtc);
+    }
+
+    tabWebrtc.addEventListener('click', () => setTab('webrtc'));
+    tabPstn.addEventListener('click', () => setTab('pstn'));
 
     fetch(apiUrl('/health'))
       .then((r) => r.json())
       .then((h) => {
-        if (h.twilioConfigured) {
+        if (h.twilioWebrtcConfigured && h.twilioConfigured) {
+          modePill.textContent = `Live Twilio PSTN + WebRTC · ${h.ttsPrimaryProvider} ${h.elevenLabsModel} · LLM: ${h.llmProvider}`;
+          modePill.className = 'mode-pill live';
+          webrtcSetupNote.classList.add('hidden');
+          setTab('webrtc');
+        } else if (h.twilioWebrtcConfigured) {
+          modePill.textContent = `Live Twilio WebRTC · ${h.ttsPrimaryProvider} ${h.elevenLabsModel} · LLM: ${h.llmProvider}`;
+          modePill.className = 'mode-pill live';
+          webrtcSetupNote.classList.add('hidden');
+          setTab('webrtc');
+        } else if (h.twilioConfigured) {
           modePill.textContent = `Live PSTN · ${h.ttsPrimaryProvider} ${h.elevenLabsModel} · LLM: ${h.llmProvider}`;
           modePill.className = 'mode-pill live';
+          webrtcSetupNote.classList.remove('hidden');
+          setTab('pstn');
         } else {
           modePill.textContent = `$0 simulated mode · LLM: ${h.llmProvider} (Twilio not configured)`;
           modePill.className = 'mode-pill sim';
+          webrtcSetupNote.classList.remove('hidden');
+          setTab('webrtc');
         }
       })
       .catch(() => {
         modePill.textContent = 'Server status unavailable';
         modePill.className = 'mode-pill';
       });
+
+    // --- PSTN outbound trigger ---
+    const form = document.getElementById('demoForm');
+    const statusMsg = document.getElementById('statusMsg');
+    const btn = document.getElementById('submitBtn');
 
     form.onsubmit = async (e) => {
       e.preventDefault();
@@ -346,13 +571,183 @@
           statusMsg.className = 'msg ok';
           statusMsg.textContent = `Call initiated (${data.mode}) SID: ${data.callSid}. Max duration: ${data.maxDurationSeconds}s.`;
         }
-      } catch (err) {
+      } catch {
         statusMsg.className = 'msg err';
         statusMsg.textContent = 'Network error while requesting call.';
       } finally {
         btn.disabled = false;
       }
     };
+
+    // --- Twilio Voice JS SDK (WebRTC trial dialer) ---
+    const webrtcForm = document.getElementById('webrtcForm');
+    const btnWebrtcCall = document.getElementById('btnWebrtcCall');
+    const webrtcStatusMsg = document.getElementById('webrtcStatusMsg');
+    const webrtcActiveBar = document.getElementById('webrtcActiveBar');
+    const webrtcState = document.getElementById('webrtcState');
+    const webrtcTimer = document.getElementById('webrtcTimer');
+    const btnWebrtcMute = document.getElementById('btnWebrtcMute');
+    const btnWebrtcHangup = document.getElementById('btnWebrtcHangup');
+    const incomingBar = document.getElementById('incomingBar');
+    const btnWebrtcAccept = document.getElementById('btnWebrtcAccept');
+    const btnWebrtcReject = document.getElementById('btnWebrtcReject');
+
+    let twilioDevice = null;
+    let activeCall = null;
+    let incomingCall = null;
+    let timerHandle = null;
+    let callStartMs = 0;
+
+    function showWebrtcMsg(kind, text) {
+      webrtcStatusMsg.className = kind ? `msg ${kind}` : 'msg';
+      webrtcStatusMsg.textContent = text || '';
+    }
+
+    function stopTimer() {
+      if (timerHandle) {
+        clearInterval(timerHandle);
+        timerHandle = null;
+      }
+      webrtcTimer.textContent = '00:00';
+    }
+
+    function startTimer() {
+      stopTimer();
+      callStartMs = Date.now();
+      timerHandle = setInterval(() => {
+        const secs = Math.floor((Date.now() - callStartMs) / 1000);
+        const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+        const ss = String(secs % 60).padStart(2, '0');
+        webrtcTimer.textContent = `${mm}:${ss}`;
+      }, 1000);
+    }
+
+    function attachCallListeners(call) {
+      activeCall = call;
+      btnWebrtcMute.classList.remove('active');
+      btnWebrtcMute.textContent = 'Mute';
+      webrtcActiveBar.classList.remove('hidden');
+      webrtcState.textContent = 'Connecting...';
+      btnWebrtcCall.disabled = true;
+
+      call.on('accept', () => {
+        webrtcState.textContent = 'Connected via Twilio';
+        startTimer();
+        showWebrtcMsg('ok', 'Live Twilio Conversation Relay call active. Press 1 to 9 to switch personas.');
+      });
+      call.on('disconnect', () => {
+        activeCall = null;
+        stopTimer();
+        webrtcActiveBar.classList.add('hidden');
+        btnWebrtcCall.disabled = false;
+        showWebrtcMsg('', '');
+      });
+      call.on('cancel', () => {
+        activeCall = null;
+        stopTimer();
+        webrtcActiveBar.classList.add('hidden');
+        btnWebrtcCall.disabled = false;
+      });
+      call.on('error', (err) => {
+        showWebrtcMsg('err', (err && err.message) || 'Twilio call error.');
+        activeCall = null;
+        stopTimer();
+        webrtcActiveBar.classList.add('hidden');
+        btnWebrtcCall.disabled = false;
+      });
+    }
+
+    webrtcForm.onsubmit = async (e) => {
+      e.preventDefault();
+      showWebrtcMsg('', '');
+      if (!window.Twilio || typeof window.Twilio.Device !== 'function') {
+        showWebrtcMsg('err', 'Twilio Voice SDK failed to load. Check /vendor/twilio.min.js.');
+        return;
+      }
+
+      btnWebrtcCall.disabled = true;
+      try {
+        const accessCode = document.getElementById('webrtcAccessCode').value.trim();
+        const res = await fetch(apiUrl('/api/twilio/token'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accessCode }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showWebrtcMsg('err', data.error || 'Could not issue Twilio token.');
+          btnWebrtcCall.disabled = false;
+          return;
+        }
+
+        if (twilioDevice) {
+          twilioDevice.destroy();
+          twilioDevice = null;
+        }
+
+        twilioDevice = new window.Twilio.Device(data.token, {
+          codecPreferences: ['opus', 'pcmu'],
+          closeProtection: true,
+        });
+
+        twilioDevice.on('incoming', (call) => {
+          incomingCall = call;
+          incomingBar.classList.remove('hidden');
+          call.on('cancel', () => {
+            incomingCall = null;
+            incomingBar.classList.add('hidden');
+          });
+        });
+
+        twilioDevice.on('error', (err) => {
+          showWebrtcMsg('err', (err && err.message) || 'Twilio device error.');
+          btnWebrtcCall.disabled = false;
+        });
+
+        await twilioDevice.register();
+        const call = await twilioDevice.connect();
+        attachCallListeners(call);
+      } catch (err) {
+        showWebrtcMsg('err', (err && err.message) || 'Could not start Twilio WebRTC call.');
+        btnWebrtcCall.disabled = false;
+      }
+    };
+
+    btnWebrtcMute.addEventListener('click', () => {
+      if (!activeCall) return;
+      const next = !activeCall.isMuted();
+      activeCall.mute(next);
+      btnWebrtcMute.classList.toggle('active', next);
+      btnWebrtcMute.textContent = next ? 'Unmute' : 'Mute';
+    });
+
+    btnWebrtcHangup.addEventListener('click', () => {
+      if (activeCall) activeCall.disconnect();
+    });
+
+    btnWebrtcAccept.addEventListener('click', () => {
+      if (!incomingCall) return;
+      const call = incomingCall;
+      incomingCall = null;
+      incomingBar.classList.add('hidden');
+      call.accept();
+      attachCallListeners(call);
+    });
+
+    btnWebrtcReject.addEventListener('click', () => {
+      if (!incomingCall) return;
+      incomingCall.reject();
+      incomingCall = null;
+      incomingBar.classList.add('hidden');
+    });
+
+    document.querySelectorAll('.dtmf-key').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (!activeCall) return;
+        const digit = el.getAttribute('data-digit');
+        if (digit) activeCall.sendDigits(digit);
+      });
+    });
   </script>
 </body>
 </html>

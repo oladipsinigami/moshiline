@@ -49,9 +49,13 @@ const envSchema = z.object({
 
   REDIS_URL: optionalString,
 
+  // Twilio Telephony
   TWILIO_ACCOUNT_SID: optionalString,
   TWILIO_AUTH_TOKEN: optionalString,
   TWILIO_PHONE_NUMBER: optionalString,
+  TWILIO_API_KEY: optionalString,
+  TWILIO_API_SECRET: optionalString,
+  TWILIO_TWIML_APP_SID: optionalString,
   TWILIO_VALIDATE_SIGNATURE: z.string().optional(),
 
   ELEVENLABS_MODEL: z
@@ -105,6 +109,7 @@ const envSchema = z.object({
 export type AppEnv = Omit<z.infer<typeof envSchema>, 'TWILIO_VALIDATE_SIGNATURE'> & {
   TWILIO_VALIDATE_SIGNATURE: boolean;
   isTwilioConfigured: boolean;
+  isTwilioWebrtcConfigured: boolean;
 };
 
 export function loadEnv(overrides?: Record<string, string | undefined>): AppEnv {
@@ -118,10 +123,17 @@ export function loadEnv(overrides?: Record<string, string | undefined>): AppEnv 
   const isTwilioConfigured = Boolean(
     parsed.TWILIO_ACCOUNT_SID && parsed.TWILIO_AUTH_TOKEN && parsed.TWILIO_PHONE_NUMBER,
   );
+  const isTwilioWebrtcConfigured = Boolean(
+    parsed.TWILIO_ACCOUNT_SID &&
+      parsed.TWILIO_API_KEY &&
+      parsed.TWILIO_API_SECRET &&
+      parsed.TWILIO_TWIML_APP_SID,
+  );
 
   return {
     ...parsed,
     TWILIO_VALIDATE_SIGNATURE: validateSig,
     isTwilioConfigured,
+    isTwilioWebrtcConfigured,
   };
 }

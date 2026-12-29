@@ -1,5 +1,8 @@
+import crypto from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import twilio from 'twilio';
 import { z } from 'zod';
 import type { AppEnv } from '../config/env.js';
 import type { PersonaDefinition, PersonaId } from '../config/personas.js';
@@ -22,6 +25,14 @@ const demoCallBodySchema = z.object({
   accessCode: z.string().min(1),
 });
 
+const twilioTokenBodySchema = z.object({
+  accessCode: z.string().min(1),
+  identity: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{3,40}$/, 'Identity must be 3-40 alphanumeric, underscore, or hyphen characters')
+    .optional(),
+});
+
 export async function registerDemoRoutes(
   app: FastifyInstance,
   deps: DemoRouteDeps,
@@ -34,6 +45,7 @@ export async function registerDemoRoutes(
     llmProvider: llm.name,
     storeKind: store.kind,
     twilioConfigured: env.isTwilioConfigured,
+    twilioWebrtcConfigured: env.isTwilioWebrtcConfigured,
     ttsPrimaryProvider: env.TTS_PRIMARY_PROVIDER,
     ttsFallbackProvider: env.TTS_FALLBACK_PROVIDER,
     elevenLabsModel: env.ELEVENLABS_MODEL,
@@ -94,6 +106,71 @@ export async function registerDemoRoutes(
     });
   });
 
+  // Twilio Voice JS SDK browser bundle (served locally so WebRTC works without external CDN dependency)
+  // Source: https://www.twilio.com/docs/voice/sdks/javascript
+  let cachedTwilioSdk: Buffer | null = null;
+  app.get('/vendor/twilio.min.js', async (_req, reply) => {
+    try {
+      if (!cachedTwilioSdk) {
+        const sdkPath = path.resolve(publicDir, '../node_modules/@twilio/voice-sdk/dist/twilio.min.js');
+        cachedTwilioSdk = await readFile(sdkPath);
+      }
+      reply.header('Content-Type', 'application/javascript; charset=utf-8');
+      reply.header('Cache-Control', 'public, max-age=86400');
+      return reply.code(200).send(cachedTwilioSdk);
+    } catch {
+      return reply.code(404).send({ error: 'Twilio Voice SDK bundle not found' });
+    }
+  });
+
+  // Short-lived AccessToken for Twilio Voice JS SDK (WebRTC calling on free trial accounts)
+  // Source: https://www.twilio.com/docs/voice/sdks/javascript
+  app.post('/api/twilio/token', async (req, reply) => {
+    const parsed = twilioTokenBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Invalid request' });
+    }
+
+    if (parsed.data.accessCode !== env.DEMO_ACCESS_CODE) {
+      return reply.code(401).send({ error: 'Invalid demo access code' });
+    }
+
+    if (!env.isTwilioWebrtcConfigured) {
+      return reply.code(503).send({
+        error:
+          'Twilio WebRTC is not configured. Set TWILIO_ACCOUNT_SID, TWILIO_API_KEY, TWILIO_API_SECRET, and TWILIO_TWIML_APP_SID.',
+      });
+    }
+
+    const rateOk = await store.checkRateLimit('demo:webrtc-token', 30, 600);
+    if (!rateOk) {
+      return reply.code(429).send({ error: 'Rate limit exceeded. Please wait a few minutes and try again.' });
+    }
+
+    const identity = parsed.data.identity ?? `judge_${crypto.randomBytes(4).toString('hex')}`;
+    const { AccessToken } = twilio.jwt;
+    const { VoiceGrant } = AccessToken;
+    const token = new AccessToken(
+      env.TWILIO_ACCOUNT_SID!,
+      env.TWILIO_API_KEY!,
+      env.TWILIO_API_SECRET!,
+      { identity, ttl: 1800 },
+    );
+    token.addGrant(
+      new VoiceGrant({
+        outgoingApplicationSid: env.TWILIO_TWIML_APP_SID!,
+        incomingAllow: true,
+      }),
+    );
+
+    return reply.code(200).send({
+      ok: true,
+      token: token.toJwt(),
+      identity,
+      ttlSeconds: 1800,
+    });
+  });
+
   // Protected judge "Call Me Now" outbound trigger
   app.post('/api/demo/call', async (req, reply) => {
     const parsed = demoCallBodySchema.safeParse(req.body);
@@ -145,7 +222,4 @@ export async function registerDemoRoutes(
   app.get('/simulator', async (_req, reply) => reply.sendFile('simulator.html', publicDir));
   app.get('/demo', async (_req, reply) => reply.sendFile('demo.html', publicDir));
   app.get('/favicon.ico', async (_req, reply) => reply.code(204).send());
-
-  // Ensure path import used cleanly
-  void path;
 }
