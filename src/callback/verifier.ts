@@ -42,6 +42,7 @@ export async function verifyGrammarQuestion(
   params: {
     question: string;
     language: string;
+    coachingLanguage?: string;
     topic: string;
     callerUtterance: string;
   },
@@ -50,6 +51,7 @@ export async function verifyGrammarQuestion(
   return llm.verifyGrammarRule({
     question: params.question,
     language: params.language,
+    coachingLanguage: params.coachingLanguage,
     topic: params.topic,
     callerUtterance: params.callerUtterance,
     kbReferences: refs.map((r) => ({

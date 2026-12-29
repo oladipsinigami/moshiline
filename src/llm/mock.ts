@@ -118,6 +118,7 @@ export class MockProvider implements LLMProvider {
   async verifyGrammarRule(params: {
     question: string;
     language: string;
+    coachingLanguage?: string;
     topic: string;
     callerUtterance: string;
     kbReferences: Array<{ id: string; title: string; rule: string; examples: string[] }>;

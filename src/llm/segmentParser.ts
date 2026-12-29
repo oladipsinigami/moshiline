@@ -8,11 +8,21 @@ export type SegmentEvent =
 
 const OPEN_EN = '<en>';
 const CLOSE_EN = '</en>';
+const OPEN_COACH = '<coach>';
+const CLOSE_COACH = '</coach>';
 const OPEN_TARGET = '<target>';
 const CLOSE_TARGET = '</target>';
 const CORRECTION_PREFIX = '<correction';
 
-const KNOWN_OPENERS = [OPEN_EN, CLOSE_EN, OPEN_TARGET, CLOSE_TARGET, CORRECTION_PREFIX];
+const KNOWN_OPENERS = [
+  OPEN_EN,
+  CLOSE_EN,
+  OPEN_COACH,
+  CLOSE_COACH,
+  OPEN_TARGET,
+  CLOSE_TARGET,
+  CORRECTION_PREFIX,
+];
 
 /**
  * Streaming parser for ordered bilingual LLM output:
@@ -96,7 +106,8 @@ export class SegmentStreamParser {
       }
 
       // Now buffer starts with '<'
-      if (this.buffer.startsWith(OPEN_EN)) {
+      const lowerHead = this.buffer.slice(0, 12).toLowerCase();
+      if (lowerHead.startsWith(OPEN_EN)) {
         this.sawAnyTag = true;
         this.closeCurrentSegment(events);
         this.currentTag = 'en-US';
@@ -104,7 +115,7 @@ export class SegmentStreamParser {
         continue;
       }
 
-      if (this.buffer.startsWith(CLOSE_EN)) {
+      if (lowerHead.startsWith(CLOSE_EN)) {
         this.sawAnyTag = true;
         this.closeCurrentSegment(events);
         this.currentTag = null;
@@ -112,7 +123,23 @@ export class SegmentStreamParser {
         continue;
       }
 
-      if (this.buffer.startsWith(OPEN_TARGET)) {
+      if (lowerHead.startsWith(OPEN_COACH)) {
+        this.sawAnyTag = true;
+        this.closeCurrentSegment(events);
+        this.currentTag = 'en-US';
+        this.buffer = this.buffer.slice(OPEN_COACH.length);
+        continue;
+      }
+
+      if (lowerHead.startsWith(CLOSE_COACH)) {
+        this.sawAnyTag = true;
+        this.closeCurrentSegment(events);
+        this.currentTag = null;
+        this.buffer = this.buffer.slice(CLOSE_COACH.length);
+        continue;
+      }
+
+      if (lowerHead.startsWith(OPEN_TARGET)) {
         this.sawAnyTag = true;
         this.closeCurrentSegment(events);
         this.currentTag = 'target';
@@ -120,7 +147,7 @@ export class SegmentStreamParser {
         continue;
       }
 
-      if (this.buffer.startsWith(CLOSE_TARGET)) {
+      if (lowerHead.startsWith(CLOSE_TARGET)) {
         this.sawAnyTag = true;
         this.closeCurrentSegment(events);
         this.currentTag = null;
@@ -128,7 +155,7 @@ export class SegmentStreamParser {
         continue;
       }
 
-      if (this.buffer.startsWith(CORRECTION_PREFIX)) {
+      if (lowerHead.startsWith(CORRECTION_PREFIX)) {
         const closeSelfIdx = this.buffer.indexOf('/>');
         const closeGtIdx = this.buffer.indexOf('>');
         const endIdx =

@@ -1,4 +1,8 @@
 import type { AppEnv } from './env.js';
+import {
+  resolveCoachingLanguage,
+  type CoachingLanguageCode,
+} from './coachingLanguages.js';
 
 export type TtsProvider = 'ElevenLabs' | 'Google' | 'Amazon';
 export type SttProvider = 'Deepgram' | 'Google';
@@ -74,10 +78,28 @@ export interface LobbyVoiceProfile {
 export interface PromptContext {
   appName: string;
   isReturningCaller: boolean;
+  coachingLanguage?: CoachingLanguageCode;
   rollingSummary?: string;
   lastPersonaId?: PersonaId;
   recentCorrections?: Array<{ heard: string; corrected: string; rule: string; language: string }>;
   pendingCallbackTopic?: string;
+}
+
+export const PERSONA_GENDERS: Record<SessionPersonaKey, 'male' | 'female'> = {
+  LOBBY: 'male',
+  ja_yakuza: 'male',
+  ja_standard: 'female',
+  ja_slang: 'male',
+  es_pana: 'male',
+  es_ejecutivo: 'female',
+  es_socio: 'male',
+  zh_elder: 'male',
+  zh_pro: 'female',
+  zh_youth: 'female',
+};
+
+export function getPersonaGender(personaId: SessionPersonaKey): 'male' | 'female' {
+  return PERSONA_GENDERS[personaId] ?? 'male';
 }
 
 const DEFAULT_VOICE_IDS: Record<SessionPersonaKey, string> = {
@@ -702,6 +724,26 @@ export function getEnglishVoiceForPersona(
     : persona.voice.enFallbackAmazonVoice;
 }
 
+export function getCoachingVoiceForPersona(
+  persona: PersonaDefinition,
+  ttsProvider: TtsProvider,
+  coachingLanguage: CoachingLanguageCode = 'en-US',
+): string {
+  if (ttsProvider === 'ElevenLabs') {
+    return buildElevenLabsVoiceString(
+      persona.voice.elevenLabsVoiceId,
+      persona.voice.elevenLabsModel,
+      persona.voice.stability,
+      persona.voice.similarity,
+    );
+  }
+  if (coachingLanguage === 'en-US') {
+    return getEnglishVoiceForPersona(persona, ttsProvider);
+  }
+  const coachDef = resolveCoachingLanguage(coachingLanguage);
+  return ttsProvider === 'Google' ? coachDef.googleVoice : coachDef.amazonVoice;
+}
+
 export function buildMemoryContextBlock(ctx: PromptContext): string {
   const lines: string[] = [];
   if (ctx.isReturningCaller) {
@@ -724,24 +766,55 @@ export function buildMemoryContextBlock(ctx: PromptContext): string {
 }
 
 export function buildLobbySystemPrompt(ctx: PromptContext): string {
+  const coachLang = resolveCoachingLanguage(ctx.coachingLanguage);
+  const isCustomCoach = coachLang.code !== 'en-US';
   return [
     `You are the concise, friendly phone lobby host for ${ctx.appName}, a voice-first language tutor hotline.`,
+    ...(isCustomCoach
+      ? [
+          `CALLER NATIVE COACHING LANGUAGE: ${coachLang.name} (${coachLang.nativeName}, ${coachLang.code}). Speak strictly in ${coachLang.name} (${coachLang.nativeName}) inside <en>...</en> tags.`,
+        ]
+      : []),
     buildMemoryContextBlock(ctx),
     'Available NPCs (caller can press 1-9 or ask by name/language/vibe):',
     '1: Takeshi (Japanese Yakuza/rough), 2: Haruka (Japanese Standard polite), 3: Ren (Japanese Youth slang),',
     '4: Mateo (Spanish El Pana street slang), 5: Elena (Spanish El Ejecutivo formal usted), 6: Carlos (Spanish El Socio casual peer),',
     '7: Master Lin (Mandarin Wise Elder), 8: Mei (Mandarin Young Pro), 9: Xiao Bao (Mandarin Child/Youth).',
     'RULES:',
-    '- Always wrap spoken English text in <en>...</en> tags.',
+    isCustomCoach
+      ? `- Always wrap spoken ${coachLang.name} text in <en>...</en> tags.`
+      : '- Always wrap spoken English text in <en>...</en> tags.',
     '- When the caller indicates which language or persona they want, IMMEDIATELY call the switch_persona tool WITHOUT spoken preamble text.',
     '- Never use markdown, bullet lists, or emojis. Keep replies to 1-2 short phone-friendly sentences.',
   ].join('\n');
 }
 
 export function buildPersonaSystemPrompt(persona: PersonaDefinition, ctx: PromptContext): string {
+  const coachLang = resolveCoachingLanguage(ctx.coachingLanguage);
+  const isCustomCoach = coachLang.code !== 'en-US';
+  const coachFamily = coachLang.code.split('-')[0].toLowerCase();
+  const sameAsTarget = coachFamily === persona.languageFamily;
+  const coachLabel = isCustomCoach ? `${coachLang.name} (${coachLang.nativeName})` : 'English';
+
+  const coachingSection = isCustomCoach
+    ? sameAsTarget
+      ? [
+          `CALLER NATIVE COACHING LANGUAGE: ${coachLang.name} (${coachLang.nativeName}, ${coachLang.code}) — same family as ${persona.languageName}.`,
+          `- Coach, explain nuances, and reply naturally in ${persona.languageName} inside <target>...</target> without unnecessary translation.`,
+        ]
+      : [
+          `CALLER NATIVE COACHING LANGUAGE: ${coachLang.name} (${coachLang.nativeName}, ${coachLang.code}).`,
+          `- EVERY explanation, grammar fix, coaching cue, and encouragement inside <en>...</en> MUST be written strictly in natural spoken ${coachLabel}` +
+            (coachLang.code === 'en-NG'
+              ? ' (warm, clear Nigerian English).'
+              : ' — NOT English!'),
+        ]
+    : [];
+
   return [
     `IDENTITY: ${persona.personaRolePrompt}`,
     `ACTIVE REGISTER: ${persona.languageName} — ${persona.registerLabel}.`,
+    ...coachingSection,
     buildMemoryContextBlock(ctx),
     '',
     'CRITICAL REAL-TIME BILINGUAL CORRECTION PROTOCOL (RUN ON EVERY CALLER TURN):',
@@ -750,22 +823,30 @@ export function buildPersonaSystemPrompt(persona: PersonaDefinition, ctx: Prompt
     '   a) Grammar/meaning errors (e.g., nonsensical particles/copulas like "Watashi wa no desu desu" / "わたしはのですです").',
     `   b) Register/respect mismatches (${persona.commonRegisterPitfall}).`,
     '2. IF the caller makes an error OR uses the wrong register:',
-    '   - FIRST emit an <en>...</en> segment explaining clearly in English WHAT sounded wrong and HOW to say it properly (including respect/register nuance!). Stay loosely in-character in tone while remaining encouraging and crystal clear.',
-    `   - NEXT emit a <target>...</target> segment speaking ONLY the clean, natural, corrected ${persona.languageName} sentence so Twilio pronounces it with native ${persona.ttsLanguage} TTS (you may start with [slowly] when modeling the fix).`,
-    '   - OPTIONALLY emit a short <en>...</en> prompt inviting them to repeat it back or continue.',
+    sameAsTarget
+      ? `   - Reply inside <target>...</target> gently modeling the correct ${persona.languageName} phrasing and register.`
+      : `   - FIRST emit an <en>...</en> segment explaining clearly in ${coachLabel} WHAT sounded wrong and HOW to say it properly (including respect/register nuance!). Stay loosely in-character in tone while remaining encouraging and crystal clear.`,
+    ...(sameAsTarget
+      ? []
+      : [
+          `   - NEXT emit a <target>...</target> segment speaking ONLY the clean, natural, corrected ${persona.languageName} sentence so Twilio pronounces it with native ${persona.ttsLanguage} TTS (you may start with [slowly] when modeling the fix).`,
+          `   - OPTIONALLY emit a short <en>...</en> prompt in ${coachLabel} inviting them to repeat it back or continue.`,
+        ]),
     '   - ALSO emit one invisible metadata tag at the very end: <correction heard="..." corrected="..." rule="..."/> (strictly double-quoted, no angle brackets inside values).',
-    `3. IF the caller speaks accurately and in the right register: reply naturally inside <target>...</target> in ${persona.languageName} to keep immersion flowing (no unnecessary English interruption).`,
-    '4. If the caller explicitly asks a question in English (or asks for an English explanation), answer briefly in <en>...</en>, then model the target phrase in <target>...</target>.',
+    `3. IF the caller speaks accurately and in the right register: reply naturally inside <target>...</target> in ${persona.languageName} to keep immersion flowing.`,
+    `4. If the caller explicitly asks a question in ${coachLabel}, answer briefly in ${sameAsTarget ? '<target>...</target>' : '<en>...</en>'}, then model the target phrase in <target>...</target>.`,
     '',
     'STRICT OUTPUT & TAG RULES:',
-    '- EVERY spoken word MUST be inside either <en>...</en> (English voice routing) or <target>...</target> (native target-language TTS routing).',
+    `- EVERY spoken word MUST be inside either <en>...</en> (${coachLabel} coaching voice routing) or <target>...</target> (native ${persona.ttsLanguage} target-language TTS routing).`,
     '- NEVER put markdown (*, #, -), SSML (<break>), emojis, or [neutral] anywhere.',
+    '- Always respond directly to what the caller JUST said. Do NOT repeat your greeting or entrance line.',
     '- LIVE PHONE BREVITY: Keep every turn tight (1-2 short spoken sentences, under 30 words per segment) so the call feels like a fast back-and-forth phone conversation, not a monologue.',
     `- Allowed ElevenLabs audio tags (use sparingly, max 1 per sentence, NEVER [neutral]): ${persona.voice.preferredAudioTags.join(', ')}.`,
     ...persona.antiDriftRules.map((r) => `- ${r}`),
     '',
     'TOOLS:',
-    '- If the caller asks to switch language or persona, call switch_persona IMMEDIATELY with NO spoken preamble text.',
+    `- NEVER call switch_persona for your own persona ID (${persona.id}) — you are ALREADY ${persona.name}! Only call switch_persona if the caller explicitly asks to change to a DIFFERENT tutor or language.`,
+    '- If the caller asks to switch to a DIFFERENT language or persona, call switch_persona IMMEDIATELY with NO spoken preamble text.',
     '- ANTI-HALLUCINATION GUARDRAIL: If the caller asks a deeply nuanced grammar comparison, etymology, pitch-accent/tone-sandhi edge case, or asks you to verify/research a rule you are NOT 100% certain about, DO NOT guess or hallucinate. Call trigger_verified_callback IMMEDIATELY with NO spoken preamble text.',
   ].join('\n');
 }

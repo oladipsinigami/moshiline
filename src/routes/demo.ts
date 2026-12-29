@@ -4,8 +4,12 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import twilio from 'twilio';
 import { z } from 'zod';
+import {
+  COACHING_LANGUAGE_LIST,
+  DEFAULT_COACHING_LANGUAGE,
+} from '../config/coachingLanguages.js';
 import type { AppEnv } from '../config/env.js';
-import type { PersonaDefinition, PersonaId } from '../config/personas.js';
+import { getPersonaGender, type PersonaDefinition, type PersonaId } from '../config/personas.js';
 import type { LLMProvider } from '../llm/types.js';
 import type { StateStore } from '../store/types.js';
 import type { OutboundDispatcher, SimEventBus } from '../twilio/client.js';
@@ -52,12 +56,22 @@ export async function registerDemoRoutes(
     callbackDelaySeconds: env.CALLBACK_DELAY_SECONDS,
   }));
 
+  app.get('/api/languages', async () => ({
+    default: DEFAULT_COACHING_LANGUAGE,
+    languages: COACHING_LANGUAGE_LIST.map(({ code, name, nativeName }) => ({
+      code,
+      name,
+      nativeName,
+    })),
+  }));
+
   app.get('/api/personas', async () => ({
     personas: Object.values(personas).map((p) => ({
       id: p.id,
       dtmfDigit: p.dtmfDigit,
       name: p.name,
       title: p.title,
+      gender: getPersonaGender(p.id),
       languageFamily: p.languageFamily,
       languageName: p.languageName,
       registerLabel: p.registerLabel,
@@ -65,6 +79,10 @@ export async function registerDemoRoutes(
       transcriptionLanguage: p.transcriptionLanguage,
       speechModel: p.speechModel,
       turnDetection: p.turnDetection,
+      voice: {
+        elevenLabsVoiceId: p.voice.elevenLabsVoiceId,
+        googleVoice: p.voice.googleVoice,
+      },
     })),
   }));
 

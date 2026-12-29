@@ -1,3 +1,4 @@
+import type { CoachingLanguageCode } from '../config/coachingLanguages.js';
 import type { PersonaId, SessionPersonaKey, TtsProvider } from '../config/personas.js';
 import type { VerifiedGrammarAnswer } from '../llm/types.js';
 
@@ -13,6 +14,7 @@ export interface CorrectionRecord {
 export interface CallerProfile {
   callerId: string; // canonical E.164 or sim:*
   lastPersonaId?: PersonaId;
+  coachingLanguage?: CoachingLanguageCode;
   totalCalls: number;
   rollingSummary?: string;
   recentCorrections: CorrectionRecord[];
@@ -42,6 +44,7 @@ export interface ActiveSessionSnapshot {
   state: SessionLifecycleState;
   activePersonaId: SessionPersonaKey;
   activeTtsProvider: TtsProvider;
+  coachingLanguage?: CoachingLanguageCode;
   englishQuestionMode: boolean;
   lastTargetPhrase?: string;
   pendingCallbackJobId?: string;
@@ -64,6 +67,7 @@ export interface CallbackJob {
   personaId: PersonaId;
   question: string;
   language: string;
+  coachingLanguage?: CoachingLanguageCode;
   topic: string;
   callerUtterance: string;
   status: CallbackJobStatus;

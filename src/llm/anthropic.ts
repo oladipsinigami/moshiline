@@ -15,13 +15,17 @@ export class AnthropicProvider implements LLMProvider {
   }
 
   async *streamTurn(input: StreamTurnInput): AsyncGenerator<LlmStreamEvent, void, unknown> {
+    const availableTools = input.disableSwitchTool
+      ? getAnthropicTools().filter((t) => t.name !== 'switch_persona')
+      : getAnthropicTools();
+
     const stream = this.client.messages.stream(
       {
         model: this.model,
         max_tokens: 300,
         temperature: 0.65,
         system: input.systemPrompt,
-        tools: getAnthropicTools(),
+        tools: availableTools,
         messages: input.messages.map((m) => ({ role: m.role, content: m.content })),
       },
       { signal: input.signal },
@@ -60,6 +64,7 @@ export class AnthropicProvider implements LLMProvider {
   async verifyGrammarRule(params: {
     question: string;
     language: string;
+    coachingLanguage?: string;
     topic: string;
     callerUtterance: string;
     kbReferences: Array<{ id: string; title: string; rule: string; examples: string[] }>;
@@ -71,12 +76,16 @@ export class AnthropicProvider implements LLMProvider {
       )
       .join('\n\n');
 
+    const coachLang = params.coachingLanguage?.trim();
+    const isCustomCoach = Boolean(coachLang && coachLang !== 'en-US' && !coachLang.toLowerCase().startsWith('english (en-us)'));
+    const explainLangLabel = isCustomCoach ? coachLang! : 'English';
+
     const res = await this.client.messages.create({
       model: this.verifierModel,
       max_tokens: 450,
       temperature: 0.1,
       system:
-        'You are a rigorous linguistics verifier preparing a concise, accurate phone explanation. Reply with ONLY valid JSON containing keys: ruleSummary, spokenExplanationEn (2-3 plain English sentences, no markdown), targetExample, secondExample, commonMistake.',
+        `You are a rigorous linguistics verifier preparing a concise, accurate phone explanation. Reply with ONLY valid JSON containing keys: ruleSummary (in ${explainLangLabel}), spokenExplanationEn (2-3 plain ${explainLangLabel} sentences, no markdown), targetExample, secondExample, commonMistake (in ${explainLangLabel}).`,
       messages: [
         {
           role: 'user',

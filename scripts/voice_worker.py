@@ -43,7 +43,7 @@ _tts_semaphore: Optional[asyncio.Semaphore] = None
 def _get_tts_semaphore() -> asyncio.Semaphore:
     global _tts_semaphore
     if _tts_semaphore is None:
-        _tts_semaphore = asyncio.Semaphore(2)
+        _tts_semaphore = asyncio.Semaphore(3)
     return _tts_semaphore
 
 
@@ -94,7 +94,7 @@ async def _handle_tts(req: Dict[str, Any]) -> Dict[str, Any]:
     async with _get_tts_semaphore():
         for attempt in range(2):
             try:
-                chunks = await asyncio.wait_for(_synthesize_once(), timeout=6.5)
+                chunks = await asyncio.wait_for(_synthesize_once(), timeout=8.5)
                 return {
                     "ok": True,
                     "audioBase64": base64.b64encode(bytes(chunks)).decode("ascii"),
@@ -104,7 +104,7 @@ async def _handle_tts(req: Dict[str, Any]) -> Dict[str, Any]:
             except Exception as exc:
                 last_err = exc
                 if attempt == 0:
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(0.2)
 
     raise RuntimeError(str(last_err or f"edge-tts failed for voice {voice}"))
 

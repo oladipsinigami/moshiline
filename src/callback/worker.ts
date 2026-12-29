@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { resolveCoachingLanguage, type CoachingLanguageCode } from '../config/coachingLanguages.js';
 import type { AppEnv } from '../config/env.js';
 import type { PersonaId } from '../config/personas.js';
 import type { LLMProvider } from '../llm/types.js';
@@ -12,6 +13,7 @@ export interface EnqueueCallbackInput {
   personaId: PersonaId;
   question: string;
   language: string;
+  coachingLanguage?: CoachingLanguageCode;
   topic: string;
   callerUtterance: string;
 }
@@ -71,6 +73,7 @@ export class CallbackWorker {
       personaId: input.personaId,
       question: input.question,
       language: input.language,
+      coachingLanguage: input.coachingLanguage,
       topic: input.topic,
       callerUtterance: input.callerUtterance,
       status: 'QUEUED',
@@ -123,9 +126,12 @@ export class CallbackWorker {
     this.emitStatus(job, 'Verifying grammar rule');
 
     try {
+      const coachDef = resolveCoachingLanguage(job.coachingLanguage);
+      const coachingLabel = coachDef.code === 'en-US' ? 'en-US' : `${coachDef.name} (${coachDef.code})`;
       const verified = await verifyGrammarQuestion(this.llm, {
         question: job.question,
         language: job.language,
+        coachingLanguage: coachingLabel,
         topic: job.topic,
         callerUtterance: job.callerUtterance,
       });

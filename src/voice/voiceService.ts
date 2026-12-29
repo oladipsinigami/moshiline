@@ -3,8 +3,16 @@ import readline from 'node:readline';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import OpenAI, { toFile } from 'openai';
+import {
+  resolveCoachingLanguage,
+} from '../config/coachingLanguages.js';
 import type { AppEnv } from '../config/env.js';
-import type { PersonaDefinition, PersonaId, SessionPersonaKey } from '../config/personas.js';
+import {
+  getPersonaGender,
+  type PersonaDefinition,
+  type PersonaId,
+  type SessionPersonaKey,
+} from '../config/personas.js';
 
 export interface EdgeVoiceSpec {
   voice: string;
@@ -19,7 +27,7 @@ export interface PersonaEdgeVoicePair {
 
 /**
  * Verified Microsoft Edge Neural voices for every MoshiLine persona and Lobby.
- * Used for zero-cost natural neural TTS in /simulator when ELEVENLABS_API_KEY is unset.
+ * Tuned for warm, natural, conversational prosody without harsh pitch distortion.
  */
 export const EDGE_VOICE_PROFILES: Record<SessionPersonaKey, PersonaEdgeVoicePair> = {
   LOBBY: {
@@ -27,40 +35,40 @@ export const EDGE_VOICE_PROFILES: Record<SessionPersonaKey, PersonaEdgeVoicePair
     en: { voice: 'en-US-AndrewNeural', rate: '+0%', pitch: '+0Hz' },
   },
   ja_yakuza: {
-    target: { voice: 'ja-JP-KeitaNeural', rate: '-4%', pitch: '-14Hz' },
-    en: { voice: 'en-US-GuyNeural', rate: '-2%', pitch: '-12Hz' },
+    target: { voice: 'ja-JP-KeitaNeural', rate: '-4%', pitch: '-8Hz' },
+    en: { voice: 'en-US-BrianNeural', rate: '-2%', pitch: '-6Hz' },
   },
   ja_standard: {
-    target: { voice: 'ja-JP-NanamiNeural', rate: '+0%', pitch: '+2Hz' },
-    en: { voice: 'en-US-JennyNeural', rate: '+0%', pitch: '+0Hz' },
+    target: { voice: 'ja-JP-NanamiNeural', rate: '+0%', pitch: '+0Hz' },
+    en: { voice: 'en-US-AvaNeural', rate: '+0%', pitch: '+0Hz' },
   },
   ja_slang: {
-    target: { voice: 'ja-JP-KeitaNeural', rate: '+16%', pitch: '+10Hz' },
-    en: { voice: 'en-US-ChristopherNeural', rate: '+10%', pitch: '+4Hz' },
+    target: { voice: 'ja-JP-KeitaNeural', rate: '+8%', pitch: '+4Hz' },
+    en: { voice: 'en-US-AndrewNeural', rate: '+6%', pitch: '+2Hz' },
   },
   es_pana: {
-    target: { voice: 'es-ES-AlvaroNeural', rate: '+16%', pitch: '+2Hz' },
-    en: { voice: 'en-US-SteffanNeural', rate: '+10%', pitch: '+2Hz' },
+    target: { voice: 'es-ES-AlvaroNeural', rate: '+8%', pitch: '+0Hz' },
+    en: { voice: 'en-US-AndrewNeural', rate: '+6%', pitch: '+0Hz' },
   },
   es_ejecutivo: {
     target: { voice: 'es-ES-ElviraNeural', rate: '+0%', pitch: '+0Hz' },
-    en: { voice: 'en-US-AriaNeural', rate: '+0%', pitch: '+0Hz' },
+    en: { voice: 'en-US-EmmaNeural', rate: '+0%', pitch: '+0Hz' },
   },
   es_socio: {
-    target: { voice: 'es-MX-JorgeNeural', rate: '+2%', pitch: '-2Hz' },
-    en: { voice: 'en-US-EricNeural', rate: '+0%', pitch: '-2Hz' },
+    target: { voice: 'es-MX-JorgeNeural', rate: '+0%', pitch: '-2Hz' },
+    en: { voice: 'en-US-BrianNeural', rate: '+0%', pitch: '-2Hz' },
   },
   zh_elder: {
-    target: { voice: 'zh-CN-YunyangNeural', rate: '-18%', pitch: '-16Hz' },
-    en: { voice: 'en-US-RogerNeural', rate: '-10%', pitch: '-10Hz' },
+    target: { voice: 'zh-CN-YunyangNeural', rate: '-10%', pitch: '-8Hz' },
+    en: { voice: 'en-US-AndrewNeural', rate: '-8%', pitch: '-6Hz' },
   },
   zh_pro: {
-    target: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+2%', pitch: '+0Hz' },
-    en: { voice: 'en-US-MichelleNeural', rate: '+0%', pitch: '+0Hz' },
+    target: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+0%', pitch: '+0Hz' },
+    en: { voice: 'en-US-AvaNeural', rate: '+0%', pitch: '+0Hz' },
   },
   zh_youth: {
-    target: { voice: 'zh-CN-XiaoyiNeural', rate: '+12%', pitch: '+12Hz' },
-    en: { voice: 'en-US-AnaNeural', rate: '+8%', pitch: '+8Hz' },
+    target: { voice: 'zh-CN-XiaoyiNeural', rate: '+6%', pitch: '+6Hz' },
+    en: { voice: 'en-US-EmmaNeural', rate: '+4%', pitch: '+4Hz' },
   },
 };
 
@@ -104,6 +112,7 @@ export interface VoiceCapabilities {
 export interface WarmupOptions {
   greetingText?: string;
   personaId?: string;
+  coachingLanguage?: string;
 }
 
 export interface WarmupResult {
@@ -160,24 +169,24 @@ function extractTagProsody(rawText: string, base: EdgeVoiceSpec, forceSlow?: boo
   const tags = [...rawText.matchAll(/\[([^\[\]]*)\]/g)].map((m) => m[1].trim().toLowerCase());
   for (const tag of tags) {
     if (tag.includes('slow, low voice')) {
-      rateVal = Math.min(rateVal, -20);
-      pitchVal = Math.min(pitchVal, -16);
+      rateVal = Math.min(rateVal, -16);
+      pitchVal = Math.min(pitchVal, -10);
       slowApplied = true;
     } else if (tag.includes('slow')) {
-      rateVal = Math.min(rateVal, -22);
+      rateVal = Math.min(rateVal, -18);
       slowApplied = true;
     } else if (tag.includes('fast') || tag.includes('brisk')) {
-      rateVal = Math.max(rateVal, 16);
-    } else if (tag.includes('gruff') || tag.includes('stern')) {
-      pitchVal = Math.min(pitchVal, -14);
-    } else if (tag.includes('excited') || tag.includes('cheerful')) {
       rateVal = Math.max(rateVal, 12);
-      pitchVal = Math.max(pitchVal, 10);
+    } else if (tag.includes('gruff') || tag.includes('stern')) {
+      pitchVal = Math.min(pitchVal, -10);
+    } else if (tag.includes('excited') || tag.includes('cheerful')) {
+      rateVal = Math.max(rateVal, 10);
+      pitchVal = Math.max(pitchVal, 8);
     }
   }
 
   if (forceSlow && !slowApplied) {
-    rateVal = Math.min(rateVal, -22);
+    rateVal = Math.min(rateVal, -18);
   }
 
   const cleanText = rawText
@@ -188,8 +197,102 @@ function extractTagProsody(rawText: string, base: EdgeVoiceSpec, forceSlow?: boo
 
   return {
     cleanText,
-    rate: formatSigned(rateVal, '%', -45, 45),
-    pitch: formatSigned(pitchVal, 'Hz', -30, 30),
+    rate: formatSigned(rateVal, '%', -25, 18),
+    pitch: formatSigned(pitchVal, 'Hz', -14, 12),
+  };
+}
+
+const WHISPER_SILENCE_PHRASES = new Set([
+  'thank you',
+  'thanks for watching',
+  'thank you for watching',
+  'thanks for listening',
+  'thank you for listening',
+  'subscribe',
+  'please subscribe',
+  'you',
+  'bye',
+  'bye bye',
+  'okay',
+  'so',
+  'hmm',
+  'uh',
+  'um',
+  'ah',
+  'oh',
+]);
+
+/**
+ * Filters common Whisper silence/noise hallucinations on short audio clips
+ * while preserving genuine short caller replies like "Hai", "Hola", "Ni hao".
+ */
+export function isLikelyWhisperHallucination(text: string, audioBytes: number): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+
+  // Prompt echo guards (never legitimate caller speech)
+  if (
+    lower.includes('moshi line') ||
+    lower.includes('moshiline') && lower.includes('tutoring') ||
+    lower.includes('caller may speak') ||
+    lower.includes('subtitles by') ||
+    lower.includes('amara.org') ||
+    lower.includes('captions by')
+  ) {
+    return true;
+  }
+
+  // Punctuation / symbols only
+  if (/^[\s.,!?…\-_~'"()\[\]♪♫*]+$/.test(trimmed)) {
+    return true;
+  }
+
+  // Boilerplate silence hallucinations on short audio (< ~2.8s at 16kHz 16-bit mono PCM)
+  if (audioBytes < 90000) {
+    const norm = lower.replace(/[.,!?…'"♪♫]+/g, '').replace(/\s+/g, ' ').trim();
+    if (WHISPER_SILENCE_PHRASES.has(norm)) {
+      return true;
+    }
+    if (norm.startsWith('thank you for watching') || norm.startsWith('thanks for watching')) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function resolveEdgeVoiceForRequest(
+  personaKey: SessionPersonaKey,
+  lang: string,
+  personas: Record<PersonaId, PersonaDefinition>,
+): EdgeVoiceSpec {
+  const pair = EDGE_VOICE_PROFILES[personaKey];
+  const normLang = (lang || 'en-US').trim().toLowerCase();
+  const prefix = normLang.split(/[-_]/)[0];
+
+  if (personaKey !== 'LOBBY' && personaKey in personas) {
+    const persona = personas[personaKey as PersonaId];
+    const targetNorm = persona.ttsLanguage.toLowerCase();
+    const isTargetLang =
+      normLang === targetNorm ||
+      prefix === persona.languageFamily ||
+      (persona.languageFamily === 'zh' && (prefix === 'cmn' || prefix === 'zh'));
+    if (isTargetLang) {
+      return pair.target;
+    }
+  }
+
+  if (normLang === 'en-us') {
+    return pair.en;
+  }
+
+  const coachDef = resolveCoachingLanguage(lang);
+  const gender = getPersonaGender(personaKey);
+  return {
+    voice: gender === 'female' ? coachDef.edgeFemaleVoice : coachDef.edgeMaleVoice,
+    rate: pair.en.rate,
+    pitch: pair.en.pitch,
   };
 }
 
@@ -426,9 +529,7 @@ export class VoiceService implements VoiceServiceLike {
   async synthesize(req: SynthesizeRequest): Promise<SynthesizeResult> {
     const personaKey = normalizePersonaKey(req.personaId);
     const lang = (req.lang || 'en-US').trim();
-    const isEnglish = lang.toLowerCase().startsWith('en');
-    const pair = EDGE_VOICE_PROFILES[personaKey];
-    const baseSpec = isEnglish ? pair.en : pair.target;
+    const baseSpec = resolveEdgeVoiceForRequest(personaKey, lang, this.personas);
     const { cleanText, rate, pitch } = extractTagProsody(req.text, baseSpec, req.slow);
     if (!cleanText) {
       throw new Error('Text is empty after stripping TTS tags');
@@ -444,7 +545,7 @@ export class VoiceService implements VoiceServiceLike {
       lang,
       personaKey,
       Boolean(req.slow),
-      preferElevenLabs ? 'el' : `edge:${rate}:${pitch}`,
+      preferElevenLabs ? 'el' : `edge:${baseSpec.voice}:${rate}:${pitch}`,
     );
     const cached = this.getCache(cacheKey);
     if (cached) {
@@ -472,7 +573,7 @@ export class VoiceService implements VoiceServiceLike {
         rate,
         pitch,
       },
-      15000,
+      20000,
     );
     const b64 = String(resp.audioBase64 || '');
     if (!b64) {
@@ -490,11 +591,10 @@ export class VoiceService implements VoiceServiceLike {
 
   private buildInitialPrompt(personaKey: SessionPersonaKey): string {
     if (personaKey === 'LOBBY') {
-      return 'MoshiLine, Takeshi, Haruka, Ren, Mateo, Elena, Carlos, Master Lin, Mei, Xiao Bao, Japanese, Spanish, Mandarin, wa vs ga.';
+      return 'Takeshi, Haruka, Ren, Mateo, Elena, Carlos, Master Lin, Mei, Xiao Bao';
     }
     const p = this.personas[personaKey];
-    const hintText = p.hints.slice(0, 10).join(', ');
-    return `MoshiLine ${p.languageName} tutoring with ${p.name}. Common words: ${hintText}. Caller may speak English or ${p.languageName}.`;
+    return p.hints.slice(0, 8).join(', ');
   }
 
   async transcribe(req: TranscribeRequest): Promise<TranscribeResult> {
@@ -520,8 +620,17 @@ export class VoiceService implements VoiceServiceLike {
           prompt,
           ...(useAuto ? {} : { language: rawHint.split('-')[0].toLowerCase() }),
         });
+        const rawText = (resp.text || '').trim();
+        if (isLikelyWhisperHallucination(rawText, req.audio.length)) {
+          return {
+            text: '',
+            language: null,
+            provider: sttProvider,
+            durationMs: Date.now() - t0,
+          };
+        }
         return {
-          text: (resp.text || '').trim(),
+          text: rawText,
           language: useAuto ? null : rawHint,
           provider: sttProvider,
           durationMs: Date.now() - t0,
@@ -585,8 +694,9 @@ export class VoiceService implements VoiceServiceLike {
       this.openaiClient ? 8000 : 25000,
     );
 
+    const rawText = String(resp.text || '').trim();
     return {
-      text: String(resp.text || '').trim(),
+      text: isLikelyWhisperHallucination(rawText, req.audio.length) ? '' : rawText,
       language: typeof resp.language === 'string' ? resp.language : null,
       provider: 'faster-whisper',
       durationMs: typeof resp.durationMs === 'number' ? resp.durationMs : Date.now() - t0,
@@ -596,6 +706,7 @@ export class VoiceService implements VoiceServiceLike {
   async warmup(opts?: WarmupOptions): Promise<WarmupResult> {
     const caps = this.getCapabilities();
     const greetingText = opts?.greetingText?.trim();
+    const coachLang = resolveCoachingLanguage(opts?.coachingLanguage);
     const targetPersonaId = opts?.personaId && opts.personaId in this.personas
       ? (opts.personaId as PersonaId)
       : null;
@@ -615,20 +726,27 @@ export class VoiceService implements VoiceServiceLike {
             return false;
           })) || ok;
         }
-        if (persona.entranceLineEn?.trim()) {
+        const sameAsTarget = coachLang.code.split('-')[0].toLowerCase() === persona.languageFamily;
+        const coachEntrance =
+          coachLang.code === 'en-US'
+            ? persona.entranceLineEn
+            : sameAsTarget
+              ? null
+              : coachLang.buildEntranceCoachingLine(persona.name, persona.languageName);
+        if (coachEntrance?.trim()) {
           ok = (await this.synthesize({
-            text: persona.entranceLineEn,
-            lang: 'en-US',
+            text: coachEntrance,
+            lang: coachLang.code,
             personaId: targetPersonaId,
           }).then(() => true).catch((err) => {
-            this.logger?.warn(`Entrance EN TTS pre-cache skipped: ${(err as Error).message}`);
+            this.logger?.warn(`Entrance coaching TTS pre-cache skipped: ${(err as Error).message}`);
             return false;
           })) || ok;
         }
       } else if (greetingText) {
         ok = await this.synthesize({
           text: greetingText,
-          lang: 'en-US',
+          lang: coachLang.code,
           personaId: opts?.personaId || 'LOBBY',
         })
           .then(() => true)

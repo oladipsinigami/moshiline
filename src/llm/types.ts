@@ -11,6 +11,7 @@ export interface StreamTurnInput {
   activePersonaId: 'LOBBY' | PersonaId;
   signal: AbortSignal;
   isEnglishQuestionTurn?: boolean;
+  disableSwitchTool?: boolean;
 }
 
 export type ToolCallEvent =
@@ -50,6 +51,7 @@ export interface LLMProvider {
   verifyGrammarRule(params: {
     question: string;
     language: string;
+    coachingLanguage?: string;
     topic: string;
     callerUtterance: string;
     kbReferences: Array<{ id: string; title: string; rule: string; examples: string[] }>;

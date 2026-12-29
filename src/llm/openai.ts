@@ -32,6 +32,10 @@ export class OpenAiProvider implements LLMProvider {
       ...input.messages.map((m) => ({ role: m.role, content: m.content })),
     ];
 
+    const availableTools = input.disableSwitchTool
+      ? getOpenAiTools().filter((t) => t.type === 'function' && t.function.name !== 'switch_persona')
+      : getOpenAiTools();
+
     let stream;
     try {
       stream = await this.client.chat.completions.create(
@@ -40,7 +44,7 @@ export class OpenAiProvider implements LLMProvider {
           stream: true,
           max_tokens: 170,
           temperature: 0.65,
-          tools: getOpenAiTools(),
+          tools: availableTools,
           tool_choice: 'auto',
           messages,
         },
@@ -96,6 +100,7 @@ export class OpenAiProvider implements LLMProvider {
   async verifyGrammarRule(params: {
     question: string;
     language: string;
+    coachingLanguage?: string;
     topic: string;
     callerUtterance: string;
     kbReferences: Array<{ id: string; title: string; rule: string; examples: string[] }>;
@@ -107,16 +112,20 @@ export class OpenAiProvider implements LLMProvider {
       )
       .join('\n\n');
 
+    const coachLang = params.coachingLanguage?.trim();
+    const isCustomCoach = Boolean(coachLang && coachLang !== 'en-US' && !coachLang.toLowerCase().startsWith('english (en-us)'));
+    const explainLangLabel = isCustomCoach ? coachLang! : 'English';
+
     const messages = [
       {
         role: 'system' as const,
         content: [
           'You are a rigorous linguistics verifier preparing a concise, accurate phone explanation.',
           'Return strict JSON with keys:',
-          'ruleSummary (string), spokenExplanationEn (2-3 plain English sentences, no markdown),',
+          `ruleSummary (string in ${explainLangLabel}), spokenExplanationEn (2-3 plain ${explainLangLabel} sentences, no markdown),`,
           'targetExample (single clean example sentence in the target language only),',
           'secondExample (second clean example sentence in the target language only),',
-          'commonMistake (1 concise sentence explaining what learners get wrong).',
+          `commonMistake (1 concise sentence in ${explainLangLabel} explaining what learners get wrong).`,
         ].join(' '),
       },
       {

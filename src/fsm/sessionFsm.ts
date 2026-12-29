@@ -1,3 +1,8 @@
+import {
+  DEFAULT_COACHING_LANGUAGE,
+  resolveCoachingLanguage,
+  type CoachingLanguageCode,
+} from '../config/coachingLanguages.js';
 import type {
   PersonaDefinition,
   PersonaId,
@@ -7,7 +12,7 @@ import type {
 import {
   buildElevenLabsVoiceString,
   getActivePersonaVoiceString,
-  getEnglishVoiceForPersona,
+  getCoachingVoiceForPersona,
   getLobbyVoiceProfile,
 } from '../config/personas.js';
 import type { AppEnv } from '../config/env.js';
@@ -44,6 +49,7 @@ export class SessionFSM {
   state: SessionLifecycleState;
   activePersonaId: SessionPersonaKey;
   activeTtsProvider: TtsProvider;
+  coachingLanguage: CoachingLanguageCode;
   englishQuestionMode = false;
   lastTargetPhrase?: string;
   pendingCallbackJobId?: string;
@@ -61,6 +67,7 @@ export class SessionFSM {
     initialPersonaId?: SessionPersonaKey;
     initialState?: SessionLifecycleState;
     initialTtsProvider?: TtsProvider;
+    initialCoachingLanguage?: CoachingLanguageCode;
   }) {
     this.callSid = opts.callSid;
     this.sessionId = opts.sessionId;
@@ -70,6 +77,7 @@ export class SessionFSM {
     this.activePersonaId = opts.initialPersonaId ?? 'LOBBY';
     this.state = opts.initialState ?? (this.activePersonaId === 'LOBBY' ? 'LOBBY' : 'ACTIVE_PERSONA');
     this.activeTtsProvider = opts.initialTtsProvider ?? opts.env.TTS_PRIMARY_PROVIDER;
+    this.coachingLanguage = resolveCoachingLanguage(opts.initialCoachingLanguage ?? DEFAULT_COACHING_LANGUAGE).code;
   }
 
   nextGeneration(): number {
@@ -97,7 +105,7 @@ export class SessionFSM {
     const persona = this.personas[personaId];
     return {
       persona,
-      configMessage: buildPersonaConfigMessage(persona, this.activeTtsProvider),
+      configMessage: buildPersonaConfigMessage(persona, this.activeTtsProvider, this.coachingLanguage),
     };
   }
 
@@ -106,7 +114,16 @@ export class SessionFSM {
     this.state = 'LOBBY';
     this.englishQuestionMode = false;
     this.lastTargetPhrase = undefined;
-    return buildLobbyConfigMessage(this.env, this.activeTtsProvider);
+    return buildLobbyConfigMessage(this.env, this.activeTtsProvider, this.coachingLanguage);
+  }
+
+  setCoachingLanguage(code: CoachingLanguageCode | string): RelayConfigMessage {
+    this.coachingLanguage = resolveCoachingLanguage(code).code;
+    const persona = this.getActivePersona();
+    if (!persona) {
+      return buildLobbyConfigMessage(this.env, this.activeTtsProvider, this.coachingLanguage);
+    }
+    return buildPersonaConfigMessage(persona, this.activeTtsProvider, this.coachingLanguage);
   }
 
   enterCallbackClosing(jobId: string): void {
@@ -126,7 +143,7 @@ export class SessionFSM {
     const persona = this.personas[personaId];
     return {
       persona,
-      configMessage: buildPersonaConfigMessage(persona, this.activeTtsProvider),
+      configMessage: buildPersonaConfigMessage(persona, this.activeTtsProvider, this.coachingLanguage),
     };
   }
 
@@ -142,7 +159,7 @@ export class SessionFSM {
       return null;
     }
     this.englishQuestionMode = enabled;
-    return buildEnglishTurnConfigMessage(enabled, persona);
+    return buildEnglishTurnConfigMessage(enabled, persona, this.coachingLanguage);
   }
 
   setActiveTtsProvider(provider: TtsProvider): void {
@@ -162,6 +179,7 @@ export class SessionFSM {
       state: this.state,
       activePersonaId: this.activePersonaId,
       activeTtsProvider: this.activeTtsProvider,
+      coachingLanguage: this.coachingLanguage,
       englishQuestionMode: this.englishQuestionMode,
       lastTargetPhrase: this.lastTargetPhrase,
       pendingCallbackJobId: this.pendingCallbackJobId,
@@ -183,6 +201,7 @@ export class SessionFSM {
       initialPersonaId: snapshot.activePersonaId,
       initialState: snapshot.state,
       initialTtsProvider: snapshot.activeTtsProvider,
+      initialCoachingLanguage: snapshot.coachingLanguage,
     });
     fsm.englishQuestionMode = snapshot.englishQuestionMode;
     fsm.lastTargetPhrase = snapshot.lastTargetPhrase;
@@ -203,9 +222,11 @@ export class SessionFSM {
 export function buildPersonaConfigMessage(
   persona: PersonaDefinition,
   activeTtsProvider: TtsProvider,
+  coachingLanguage: CoachingLanguageCode = DEFAULT_COACHING_LANGUAGE,
 ): RelayConfigMessage {
+  const coachLang = resolveCoachingLanguage(coachingLanguage);
   const targetVoice = getActivePersonaVoiceString(persona, activeTtsProvider);
-  const enVoice = getEnglishVoiceForPersona(persona, activeTtsProvider);
+  const coachVoice = getCoachingVoiceForPersona(persona, activeTtsProvider, coachLang.code);
   const hints = persona.hints.join(',');
 
   const languageEntries: RelayConfigLanguageEntry[] = [];
@@ -233,12 +254,20 @@ export function buildPersonaConfigMessage(
     });
   }
 
-  // Always update en-US TTS voice so <en> coaching corrections match the active persona voice
-  languageEntries.push({
-    code: 'en-US',
-    ttsProvider: activeTtsProvider,
-    voice: enVoice,
-  });
+  // Always ensure coachingLanguage has a TTS voice without duplicating language codes (Twilio rejects duplicates)
+  const existingCoachEntry = languageEntries.find((e) => e.code === coachLang.code);
+  if (existingCoachEntry) {
+    if (!existingCoachEntry.ttsProvider) {
+      existingCoachEntry.ttsProvider = activeTtsProvider;
+      existingCoachEntry.voice = coachVoice;
+    }
+  } else {
+    languageEntries.push({
+      code: coachLang.code,
+      ttsProvider: activeTtsProvider,
+      voice: coachVoice,
+    });
+  }
 
   return {
     type: 'config',
@@ -259,9 +288,11 @@ export function buildPersonaConfigMessage(
 export function buildLobbyConfigMessage(
   env: AppEnv,
   activeTtsProvider: TtsProvider,
+  coachingLanguage: CoachingLanguageCode = DEFAULT_COACHING_LANGUAGE,
 ): RelayConfigMessage {
+  const coachLang = resolveCoachingLanguage(coachingLanguage);
   const lobby = getLobbyVoiceProfile(env);
-  const enVoice =
+  const coachVoice =
     activeTtsProvider === 'ElevenLabs'
       ? buildElevenLabsVoiceString(
           lobby.elevenLabsVoiceId,
@@ -270,16 +301,20 @@ export function buildLobbyConfigMessage(
           lobby.similarity,
         )
       : activeTtsProvider === 'Google'
-        ? lobby.googleVoice
-        : lobby.amazonVoice;
+        ? coachLang.code === 'en-US'
+          ? lobby.googleVoice
+          : coachLang.googleVoice
+        : coachLang.code === 'en-US'
+          ? lobby.amazonVoice
+          : coachLang.amazonVoice;
 
   return {
     type: 'config',
     language: [
       {
-        code: 'en-US',
+        code: coachLang.code,
         ttsProvider: activeTtsProvider,
-        voice: enVoice,
+        voice: coachVoice,
         transcriptionProvider: 'Deepgram',
         speechModel: 'nova-3-general',
         hints:
@@ -287,8 +322,8 @@ export function buildLobbyConfigMessage(
       },
     ],
     session: {
-      ttsLanguage: 'en-US',
-      transcriptionLanguage: 'en-US',
+      ttsLanguage: coachLang.code,
+      transcriptionLanguage: coachLang.code,
       turnDetection: true,
       turnMinSilence: 500,
       speechTimeout: 2100,
@@ -302,11 +337,13 @@ export function buildLobbyConfigMessage(
 export function buildEnglishTurnConfigMessage(
   enabled: boolean,
   persona: PersonaDefinition,
+  coachingLanguage: CoachingLanguageCode = DEFAULT_COACHING_LANGUAGE,
 ): RelayConfigMessage {
+  const coachLang = resolveCoachingLanguage(coachingLanguage);
   return {
     type: 'config',
     session: {
-      transcriptionLanguage: enabled ? 'en-US' : persona.transcriptionLanguage,
+      transcriptionLanguage: enabled ? coachLang.code : persona.transcriptionLanguage,
     },
   };
 }

@@ -34,6 +34,7 @@ const warmupBodySchema = z
   .object({
     greetingText: z.string().trim().min(1).max(1200).optional(),
     personaId: z.string().trim().min(1).max(40).optional(),
+    coachingLanguage: z.string().trim().min(2).max(20).optional(),
   })
   .optional();
 

@@ -1,5 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import type WebSocket from 'ws';
+import {
+  isValidCoachingLanguage,
+  resolveCoachingLanguage,
+} from '../config/coachingLanguages.js';
 import type { AppEnv } from '../config/env.js';
 import type { PersonaDefinition, PersonaId, TargetLanguageFamily, TtsProvider } from '../config/personas.js';
 import {
@@ -210,7 +214,7 @@ export async function registerWsRoutes(
         last: true,
       };
       if (lang === 'en-US') {
-        msg.lang = 'en-US';
+        msg.lang = fsm.coachingLanguage;
       }
       if (opts.interruptible !== undefined) {
         msg.interruptible = opts.interruptible;
@@ -228,10 +232,11 @@ export async function registerWsRoutes(
         if (!fsm || closed || silenceNudgeSentForTurn || fsm.state === 'CALLBACK_CLOSING' || fsm.state === 'ENDED') return;
         silenceNudgeSentForTurn = true;
         const activePersona = fsm.getActivePersona();
+        const phrases = resolveCoachingLanguage(fsm.coachingLanguage).uiPhrases;
         if (!activePersona) {
-          sendSegmentedReply('Take your time! Press 1 to 9 to pick a persona, or say which language you want.', 'en-US');
+          sendSegmentedReply(phrases.silenceNudgeLobby, 'en-US');
         } else {
-          sendSegmentedReply('Take your time—say a sentence whenever you are ready, or press 0 to ask in English.', 'en-US');
+          sendSegmentedReply(phrases.silenceNudgePersona, 'en-US');
         }
         emitTelemetry('silence_nudge', { personaId: fsm.activePersonaId });
       }, env.SILENCE_NUDGE_MS);
@@ -332,8 +337,14 @@ export async function registerWsRoutes(
 
     const switchToPersona = async (personaId: PersonaId, announce: boolean) => {
       if (!fsm) return;
+      const previousPersonaId = fsm.activePersonaId;
       const { persona, configMessage } = fsm.transitionToPersona(personaId);
       safeSend(socket, configMessage as unknown as Record<string, unknown>);
+
+      // Reset active turn history when switching to a different persona so prior-language turns never leak or confuse the model
+      if (previousPersonaId !== personaId) {
+        history = [];
+      }
 
       if (profile) {
         profile.lastPersonaId = personaId;
@@ -344,7 +355,10 @@ export async function registerWsRoutes(
       emitTelemetry('persona_switched', {
         personaId,
         name: persona.name,
+        languageName: persona.languageName,
+        registerLabel: persona.registerLabel,
         ttsLanguage: persona.ttsLanguage,
+        coachingLanguage: fsm.coachingLanguage,
         transcriptionLanguage: persona.transcriptionLanguage,
         speechModel: persona.speechModel,
         ttsProvider: fsm.activeTtsProvider,
@@ -352,8 +366,26 @@ export async function registerWsRoutes(
       });
 
       if (announce) {
+        const coachLang = resolveCoachingLanguage(fsm.coachingLanguage);
+        const sameAsTarget = coachLang.code.split('-')[0].toLowerCase() === persona.languageFamily;
+        const coachEntrance =
+          coachLang.code === 'en-US'
+            ? persona.entranceLineEn
+            : sameAsTarget
+              ? null
+              : coachLang.buildEntranceCoachingLine(persona.name, persona.languageName);
+
         sendSegmentedReply(persona.entranceLineTarget, 'target');
-        sendSegmentedReply(persona.entranceLineEn, 'en-US');
+        if (coachEntrance) {
+          sendSegmentedReply(coachEntrance, 'en-US');
+        }
+        const announcedContent = [persona.entranceLineTarget, coachEntrance]
+          .filter((part): part is string => Boolean(part && part.trim().length > 0))
+          .join(' ');
+        if (announcedContent) {
+          history.push({ role: 'assistant', content: announcedContent });
+          history = history.slice(-20);
+        }
         fsm.lastTargetPhrase = persona.entranceLineTarget;
         await persistSnapshot();
       }
@@ -402,6 +434,7 @@ export async function registerWsRoutes(
       const promptCtx = {
         appName: env.APP_NAME,
         isReturningCaller: Boolean(profile && profile.totalCalls > 1),
+        coachingLanguage: fsm.coachingLanguage,
         rollingSummary: profile?.rollingSummary,
         lastPersonaId: profile?.lastPersonaId,
         recentCorrections: profile?.recentCorrections,
@@ -464,7 +497,7 @@ export async function registerWsRoutes(
               last: false,
             };
             if (segmentFirstToken && currentSegLang === 'en-US') {
-              msg.lang = 'en-US';
+              msg.lang = fsm.coachingLanguage;
             }
             segmentFirstToken = false;
             safeSend(socket, msg);
@@ -482,17 +515,18 @@ export async function registerWsRoutes(
         }
       };
 
-      try {
+      const runStreamPass = async (disableSwitchTool: boolean): Promise<'ok' | 'retry_no_switch' | 'aborted'> => {
         for await (const ev of llm.streamTurn({
           systemPrompt,
           messages: history,
-          activePersonaId: fsm.activePersonaId,
+          activePersonaId: fsm!.activePersonaId,
           signal: abortCtrl.signal,
           isEnglishQuestionTurn: wasEnglishTurn,
+          disableSwitchTool,
         })) {
           if (!fsm || !fsm.isCurrentGeneration(myGen) || abortCtrl.signal.aborted) {
             closeSegmentIfOpen();
-            return;
+            return 'aborted';
           }
 
           if (ev.type === 'token') {
@@ -502,14 +536,25 @@ export async function registerWsRoutes(
             // Flush any buffered text and strictly close any open segment BEFORE sending config/end!
             await processParserEvents(parser.flush());
             closeSegmentIfOpen();
-            switchedOrCallback = true;
 
             if (ev.name === 'switch_persona') {
+              if (ev.args.personaId === fsm.activePersonaId) {
+                emitTelemetry('ignored_redundant_switch', {
+                  personaId: ev.args.personaId,
+                  disableSwitchTool,
+                });
+                if (!disableSwitchTool) {
+                  return 'retry_no_switch';
+                }
+                continue;
+              }
+              switchedOrCallback = true;
               await switchToPersona(ev.args.personaId, true);
               break;
             }
 
             if (ev.name === 'trigger_verified_callback') {
+              switchedOrCallback = true;
               const targetPersonaId = resolveCallbackPersonaId(
                 fsm.activePersonaId,
                 ev.args.language,
@@ -522,6 +567,7 @@ export async function registerWsRoutes(
                 personaId: targetPersonaId,
                 question: ev.args.question,
                 language: ev.args.language,
+                coachingLanguage: fsm.coachingLanguage,
                 topic: ev.args.topic,
                 callerUtterance: ev.args.callerUtterance || promptText,
               });
@@ -529,7 +575,9 @@ export async function registerWsRoutes(
               fsm.enterCallbackClosing(job.jobId);
               await persistSnapshot();
 
-              const script = `That is a nuanced grammar distinction—I want to verify the exact usage rather than guess. I will call you back in about ${env.CALLBACK_DELAY_SECONDS} seconds with the verified answer!`;
+              const script = resolveCoachingLanguage(fsm.coachingLanguage).uiPhrases.callbackClosing(
+                env.CALLBACK_DELAY_SECONDS,
+              );
               sendSegmentedReply(script, 'en-US', { interruptible: false });
 
               // Correlated hangup: wait for agentSpeaking on->off + 400ms tail, capped by char-length safety timer
@@ -549,6 +597,15 @@ export async function registerWsRoutes(
               break;
             }
           }
+        }
+        return 'ok';
+      };
+
+      try {
+        const firstPass = await runStreamPass(false);
+        if (firstPass === 'aborted') return;
+        if (firstPass === 'retry_no_switch') {
+          await runStreamPass(true);
         }
 
         if (!switchedOrCallback) {
@@ -595,7 +652,8 @@ export async function registerWsRoutes(
         const message = err instanceof Error ? err.message : String(err);
         app.log.error(`LLM turn error: ${message}`);
         closeSegmentIfOpen();
-        sendSegmentedReply('Sorry, I hit a quick snag. Say that one more time?', 'en-US');
+        const phrases = resolveCoachingLanguage(fsm?.coachingLanguage).uiPhrases;
+        sendSegmentedReply(phrases.turnSnag, 'en-US');
       } finally {
         if (currentAbort === abortCtrl) {
           currentAbort = null;
@@ -649,6 +707,16 @@ export async function registerWsRoutes(
 
           const startPersonaParam = custom.startingPersonaId as ('LOBBY' | PersonaId | undefined);
           profile = await ensureProfile(userPhone);
+          const requestedCoachLang = custom.coachingLanguage
+            ? resolveCoachingLanguage(custom.coachingLanguage).code
+            : undefined;
+          const initialCoachingLanguage = requestedCoachLang ?? profile.coachingLanguage ?? 'en-US';
+          if (requestedCoachLang && profile.coachingLanguage !== requestedCoachLang) {
+            profile.coachingLanguage = requestedCoachLang;
+            profile.updatedAt = new Date().toISOString();
+            await store.saveProfile(profile);
+          }
+
           const storedHist = await store.getHistory(userPhone);
           history = storedHist.map((h) => ({ role: h.role, content: h.content }));
 
@@ -667,6 +735,7 @@ export async function registerWsRoutes(
             env,
             initialPersonaId: initialPersona,
             initialTtsProvider: initialTts,
+            initialCoachingLanguage,
           });
           await persistSnapshot();
 
@@ -674,6 +743,8 @@ export async function registerWsRoutes(
             userPhone,
             totalCalls: profile.totalCalls,
             initialPersona,
+            activePersonaId: fsm.activePersonaId,
+            coachingLanguage: fsm.coachingLanguage,
             ttsProvider: fsm.activeTtsProvider,
           });
 
@@ -688,7 +759,15 @@ export async function registerWsRoutes(
           }
 
           if (initialPersona !== 'LOBBY') {
-            safeSend(socket, buildPersonaConfigMessage(personas[initialPersona], fsm.activeTtsProvider) as unknown as Record<string, unknown>);
+            if (custom.announceStart === 'true') {
+              history = [];
+              await switchToPersona(initialPersona, true);
+            } else {
+              safeSend(
+                socket,
+                buildPersonaConfigMessage(personas[initialPersona], fsm.activeTtsProvider, fsm.coachingLanguage) as unknown as Record<string, unknown>,
+              );
+            }
           }
           armSilenceTimerIfReady();
         })();
@@ -711,6 +790,26 @@ export async function registerWsRoutes(
         return;
       }
 
+      if (msg.type === 'set_coaching_language') {
+        const rawCode = typeof msg.coachingLanguage === 'string' ? msg.coachingLanguage : undefined;
+        if (!rawCode || !isValidCoachingLanguage(rawCode)) return;
+        const resolved = resolveCoachingLanguage(rawCode);
+        const cfg = fsm.setCoachingLanguage(resolved.code);
+        safeSend(socket, cfg as unknown as Record<string, unknown>);
+        if (profile) {
+          profile.coachingLanguage = resolved.code;
+          profile.updatedAt = new Date().toISOString();
+          await store.saveProfile(profile);
+        }
+        await persistSnapshot();
+        emitTelemetry('coaching_language_updated', {
+          coachingLanguage: resolved.code,
+          name: resolved.name,
+          nativeName: resolved.nativeName,
+        });
+        return;
+      }
+
       if (msg.type === 'dtmf') {
         const dtmf = msg as IncomingDtmf;
         const digit = String(dtmf.digit ?? '');
@@ -720,6 +819,7 @@ export async function registerWsRoutes(
 
         if (fsm.state === 'CALLBACK_CLOSING') return;
 
+        const phrases = resolveCoachingLanguage(fsm.coachingLanguage).uiPhrases;
         const action = parseDtmfDigit(digit, personas);
         if (action.kind === 'switch_persona') {
           await switchToPersona(action.personaId, true);
@@ -727,26 +827,23 @@ export async function registerWsRoutes(
           const lobbyCfg = fsm.transitionToLobby();
           safeSend(socket, lobbyCfg as unknown as Record<string, unknown>);
           await persistSnapshot();
-          sendSegmentedReply(
-            'Back in the lobby. Press 1 to 3 for Japanese, 4 to 6 for Spanish, 7 to 9 for Mandarin—or say who you want to practice with.',
-            'en-US',
-          );
+          sendSegmentedReply(phrases.lobbyReturn, 'en-US');
           emitTelemetry('lobby_entered', {});
         } else if (action.kind === 'english_question_turn') {
           const cfg = fsm.setEnglishQuestionMode(true);
           if (cfg) {
             safeSend(socket, cfg as unknown as Record<string, unknown>);
-            sendSegmentedReply('Go ahead—ask me in English, and I will switch right back afterward.', 'en-US');
-            emitTelemetry('english_turn_enabled', { transcriptionLanguage: 'en-US' });
+            sendSegmentedReply(phrases.askInCoachLang, 'en-US');
+            emitTelemetry('english_turn_enabled', { transcriptionLanguage: fsm.coachingLanguage });
           } else {
-            sendSegmentedReply('Ask me anything in English, or press 1 through 9 to choose a persona.', 'en-US');
+            sendSegmentedReply(phrases.askInCoachLangLobby, 'en-US');
           }
         } else if (action.kind === 'repeat_slower') {
           if (fsm.lastTargetPhrase) {
             sendSegmentedReply(`[slowly] ${fsm.lastTargetPhrase}`, 'target');
             emitTelemetry('repeat_slower', { phrase: fsm.lastTargetPhrase });
           } else {
-            sendSegmentedReply('Say a phrase first, and press pound anytime to hear it again slowly.', 'en-US');
+            sendSegmentedReply(phrases.repeatHint, 'en-US');
           }
         }
         armSilenceTimerIfReady();
