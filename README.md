@@ -1,31 +1,69 @@
-# MoshiLine — The Voice-First Multilingual Language Tutor NPC
+# MoshiLine
 
-> Built for the **Twilio Voice AI Hackathon — Track 2: The Voice-First NPC**.
+Maya studied Japanese on flashcards for 400 days, then froze the moment someone actually spoke to her in Tokyo. MoshiLine fixes that with a screen-free phone call: dial in, press **`1`** for **Takeshi (the Tokyo Yakuza Boss)**, get roasted and corrected mid-sentence in the **exact same ElevenLabs v4 voice**, and get called back 20 seconds later with a verified grammar ruling.
 
-A screen-free, phone-native interactive language tutor powered by **Twilio Conversation Relay**. Dial in to practice **Japanese**, **Spanish**, or **Mandarin Chinese** with 9 distinct NPC personas governed by a strict deterministic state machine—featuring **automatic real-time bilingual English correction**, **same-voice ElevenLabs v4 TTS switching**, **tuned Turn Detection & barge-in**, **caller memory**, and an **anti-hallucination async callback loop**.
+> Built for the **Twilio Voice AI Hackathon — Track 2: The Voice-First NPC**.  
+> 9 characters · 3 languages (Japanese, Spanish, Mandarin) · Zero screen required · MIT licensed.
 
 ---
 
-## Zero-Dollar (\$0) Live Browser Call on Your Machine
+## Try It Right Now
 
-Practice **live with your real microphone, full-duplex acoustic barge-in, neural voices for all 9 personas (`edge-tts`), and local multilingual Whisper STT (`faster-whisper`)** — zero Twilio account or paid API keys required.
+### 1. Live Judge Demo Trigger (Twilio PSTN)
+- Hosted trigger URL: `https://<your-custom-domain>/demo` *(set `PUBLIC_BASE_URL` and deploy via [render.yaml](./render.yaml))*
+- Dialable phone number: `<your-twilio-phone-number>` *(configure `POST https://<your-domain>/twiml` in Twilio Console)*
 
-### Mac / Linux (1 command)
+### 2. Zero-Dollar (`$0`) Live Browser Call on Your Machine
+Practice live with your real microphone, full-duplex acoustic barge-in, neural voices for all 9 personas (`edge-tts`), and local multilingual Whisper STT (`faster-whisper`) — zero Twilio account or paid API keys required.
+
+```powershell
+# Windows PowerShell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-free-call.ps1
+```
+
 ```bash
+# Mac / Linux
 ./scripts/start-free-call.sh
 ```
 
-### Windows PowerShell (1 command)
-```powershell
-.\scripts\start-free-call.ps1
+Or launch directly once installed:
+```bash
+node dist/index.js
 ```
-
-Each launcher creates `.venv`, installs `edge-tts` + `faster-whisper`, installs Node packages if missing, builds `dist/`, starts MoshiLine on `http://127.0.0.1:8080/simulator`, and opens your browser automatically.
+Open `http://127.0.0.1:8080/simulator` (or `http://127.0.0.1:8080/demo`).
 
 ### Optional: Free Open-Ended AI Brain with Ollama (`$0`)
-By default, MoshiLine uses the instant `$0` `mock` brain. For **free, open-ended multilingual AI conversations** on your laptop:
-1. Install [Ollama](https://ollama.com) and run `ollama pull qwen2.5:3b` (free multilingual model supporting English, Japanese, Spanish, and Mandarin).
-2. Re-run the launcher — it automatically detects Ollama and sets `LLM_PROVIDER=ollama OLLAMA_MODEL=qwen2.5:3b` (or set `OPENAI_BASE_URL` for LM Studio / Groq / Gemini OpenAI-compat / OpenRouter).
+By default MoshiLine uses the instant `$0` `mock` brain. For free, open-ended multilingual AI conversations on your machine:
+1. Install [Ollama](https://ollama.com) and run `ollama pull qwen2.5:3b`.
+2. Re-run the launcher — it auto-detects Ollama and sets `LLM_PROVIDER=ollama OLLAMA_MODEL=qwen2.5:3b` (or set `OPENAI_BASE_URL` for LM Studio / Groq / Gemini OpenAI-compat / OpenRouter).
+
+---
+
+## Real Live PSTN vs. `$0` Local Simulator
+
+| Layer | Live PSTN Deployment (`render.yaml` / Docker) | `$0` Local Simulator (`/simulator`) |
+|---|---|---|
+| **Telephony** | Real Twilio PSTN inbound & outbound calls (`POST /twiml`, `POST /twiml/callback`) | Local WebSocket simulating Twilio Conversation Relay frames |
+| **STT** | Deepgram (`nova-3-general` for `en-US`/`ja-JP`/`es-ES`; `nova-2-general` for `zh-CN`) | Local `faster-whisper` (`base`) via `scripts/voice_worker.py` |
+| **TTS** | ElevenLabs `v4` / `v4_turbo` native (with `<Failover>` to Google / Amazon Polly) | Neural `edge-tts` voices per persona (browser TTS fallback) |
+| **Backchannel & Echo** | Twilio `ignoreBackchannel="true"` + `echoPromptFiltering="true"` | Local pre-roll VAD + optional Echo Guard toggle |
+| **LLM Brain** | OpenAI `gpt-4o` or Anthropic Claude (`LLM_PROVIDER=openai\|anthropic`) | Instant deterministic `mock` brain (or optional local Ollama `qwen2.5:3b`) |
+| **State & Callbacks** | Redis (`ioredis`) + real outbound `calls.create()` callback | In-memory store + simulated incoming callback screen |
+
+---
+
+## Twilio Conversation Relay 2026 Stack Map
+
+| 2026 Capability | Why It Matters | Where It Lives |
+|---|---|---|
+| `ignoreBackchannel="true"` | Filters short learner fillers (`"uh-huh"`, `"yeah"`, `"okay"`) so they don't cut off the tutor mid-sentence | [src/routes/twiml.ts](./src/routes/twiml.ts), [src/fsm/sessionFsm.ts](./src/fsm/sessionFsm.ts) |
+| `echoPromptFiltering="true"` | Prevents synthesized agent audio from bleeding back as a false barge-in interrupt | [src/routes/twiml.ts](./src/routes/twiml.ts) |
+| `applicationReconnect="true"` | Buffers & replays WebSocket events across container restarts without dropping live calls | [src/routes/twiml.ts](./src/routes/twiml.ts) |
+| ElevenLabs `v4` / `v4_turbo` + audio tags | Same-voice bilingual switching (`en-US` + target) with `[slowly]` / `[gruff]` inline tags (zero numeric speed != `1.0`) | [src/config/personas.ts](./src/config/personas.ts), [src/llm/sanitizer.ts](./src/llm/sanitizer.ts) |
+| Mandarin `cmn-CN` / `zh-CN` split | Decouples TTS (`cmn-CN`) from Deepgram STT (`zh-CN` / `nova-2-general`) to prevent `64101`/`64106` errors | [src/routes/twiml.ts](./src/routes/twiml.ts), [src/fsm/sessionFsm.ts](./src/fsm/sessionFsm.ts) |
+| `events="config-updated speaker-events tokens-played"` | Correlates closing script `agentSpeaking: on -> off` + PSTN tail before sending `end` + `handoffData` | [src/routes/ws.ts](./src/routes/ws.ts), [src/callback/worker.ts](./src/callback/worker.ts) |
+| `<Failover>` + `64111`/`64112` guard | Seamless fallback to Google / Amazon Polly mid-call if primary TTS errors twice | [src/routes/twiml.ts](./src/routes/twiml.ts), [src/routes/ws.ts](./src/routes/ws.ts) |
+| Per-persona `turnDetection` | Custom `turnMinSilence`, `speechTimeout`, and `eotThreshold` tuned per character cadence | [src/config/personas.ts](./src/config/personas.ts) |
 
 ---
 
@@ -33,27 +71,25 @@ By default, MoshiLine uses the instant `$0` `mock` brain. For **free, open-ended
 
 ```mermaid
 flowchart LR
-    Caller["PSTN Caller / Browser Sim"] -->|"Voice + DTMF"| Twilio["Twilio Conversation Relay\n(Deepgram STT + ElevenLabs v4 TTS)"]
+    Caller["PSTN Caller / Browser Phone"] -->|"Voice + DTMF"| Twilio["Twilio Conversation Relay\n(Deepgram STT + ElevenLabs v4/v4_turbo)"]
     Twilio -->|"POST /twiml\nPOST /twiml/action"| Server["Fastify + TypeScript Server"]
     Twilio <-->|"WSS /ws\n(setup/prompt/dtmf/interrupt/config/text/end)"| Server
     Server --> FSM["Deterministic 9-Persona FSM\n+ SegmentStreamParser"]
-    FSM --> LLM["LLM Toggle\nOpenAI GPT-4o | Anthropic Claude | Mock"]
+    FSM --> LLM["LLM Toggle\nOpenAI gpt-4o | Anthropic Claude | Ollama | Mock"]
     FSM --> Store["StateStore\nRedis (ioredis) -> In-Memory Fallback"]
     FSM --> Worker["Resilient Callback Worker\nCurated Grammar KB + Verifier"]
     Worker -->|"Twilio REST calls.create()"| Twilio
     Twilio -.->|"Fallback on 64111/64112"| Backup["Google / Amazon Polly TTS"]
 ```
 
-### Key Engineering Highlights
-- **Native ElevenLabs v4 via Conversation Relay** (zero OpenAI Audio API in TTS path), with **Google / Amazon Polly** backup declared in TwiML `<Failover>` and guarded mid-call by WebSocket `64111`/`64112` error handling.
-- **Automatic Real-Time Bilingual Correction:** Every caller turn is evaluated for grammar mistakes (e.g., `"Watashi wa no desu desu"`) and register mismatches (`tú` vs `usted`, `です/ます` vs Yakuza rough plain form, `你` vs `您`). Using Conversation Relay's per-reply `lang="en-US"` tag and syncing the active persona's ElevenLabs v4 voice onto both languages, the NPC explains *why* in English and models the clean correction in native-accented Japanese/Spanish/Mandarin—**in a single LLM streaming pass** with zero leaked markup.
-- **Mandarin Language Split:** Decouples TTS (`cmn-CN`) from STT (`zh-CN` / Deepgram `nova-2-general`) while `en-US`, `ja-JP`, and `es-ES` run Deepgram `nova-3-general`.
-- **Anti-Hallucination Async Callback Loop:** Nuanced grammar questions trigger `trigger_verified_callback`: the NPC speaks the Call Back Script (`interruptible: false`), waits for `agentSpeaking: off` + PSTN tail buffer, hangs up cleanly via `end` + `handoffData`, researches the rule against a curated KB + verifier LLM, waits `CALLBACK_DELAY_SECONDS` *after* hangup, and dials the caller back with exponential retry backoff and Redis-backed recovery.
-- **Memory-Native Calls:** Canonical `userPhone` (`direction === 'inbound' ? from : to`) prevents outbound callback memory corruption and powers personalized `"Welcome back!"` greetings with recent corrections and rolling call summaries.
+### Core Engineering Highlights
+- **Flagship Hook — Same-Voice Bilingual Correction:** Every caller turn is evaluated for grammar errors (e.g., `"Watashi wa no desu desu"`) and register mismatches (`です/ます` vs Yakuza rough plain form, `tú` vs `usted`, `你` vs `您`). Using Conversation Relay's per-reply `lang="en-US"` tag and syncing the active persona's ElevenLabs voice across both languages, Takeshi explains *why* in English and models the clean native correction in a **single streaming pass** with zero leaked markup.
+- **Anti-Hallucination Async Callback Loop:** Nuanced grammar questions trigger `trigger_verified_callback`: the NPC speaks the closing script (`interruptible: false`), waits for `speaker-events` `off` + tail buffer, hangs up cleanly via `end` + `handoffData`, checks the rule against a curated KB + verifier LLM, waits `CALLBACK_DELAY_SECONDS`, and dials the caller back with exponential retry backoff and Redis-backed recovery.
+- **Memory-Native Calls:** Canonical `userPhone` (`direction === 'inbound' ? from : to`) prevents outbound callback memory corruption and powers returning-caller greetings with recent corrections.
 
 ---
 
-## The 9-Persona Matrix & 1-Key 3×3 DTMF Keypad
+## The 9-Persona Matrix & 3×3 DTMF Keypad
 
 | Key | ID | Name | Language | Register | TTS / STT | Turn Detection (`minSilence / timeout / eot`) |
 |---|---|---|---|---|---|---|
@@ -72,34 +108,16 @@ flowchart LR
 
 ---
 
-## Quick Start ($0 Local Mode — No Twilio Credit Required)
+## Deploying Live with Twilio (Render Blueprint)
 
-```bash
-cp .env.example .env
-npm install
-npm run dev
-```
-
-Open:
-- **Browser Simulator:** `http://localhost:8080/simulator`
-- **Judge Demo Trigger UI:** `http://localhost:8080/demo` (access code: `moshiline-demo`)
-- **CLI Simulator:** `npm run sim:cli`
-
-Try clicking **Start Call**, pressing **`2`** (Haruka) or **`1`** (Takeshi), then clicking **Test Correction: `"Watashi wa no desu desu"`** or **Trigger Callback: `"wa vs ga difference?"`**.
-
----
-
-## Connecting Live Twilio Voice
-
-1. Upgrade a Twilio account and accept the **Predictive and Generative AI/ML Features Addendum** under *Console → Communications → Voice → Settings → Privacy & Security*.
-2. Expose your server over HTTPS (e.g., `ngrok http 8080` or deploy to Fly/Railway/Render).
-3. Set in `.env`:
-   - `PUBLIC_BASE_URL=https://<your-domain>`
-   - `LLM_PROVIDER=openai` (with `OPENAI_API_KEY`) or `LLM_PROVIDER=anthropic` (with `ANTHROPIC_API_KEY`)
-   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`
-   - `TWILIO_VALIDATE_SIGNATURE=true`
-   - Optional: `REDIS_URL=redis://...` (automatically falls back to in-memory if unset)
-4. In Twilio Console → **Phone Numbers → Active Numbers**, set **A Call Comes In** to `POST https://<your-domain>/twiml`.
+1. Push this repo to GitHub (public, MIT licensed).
+2. On [Render](https://render.com), choose **New → Blueprint** and point it to [`render.yaml`](./render.yaml) (deploys the Docker container with `healthCheckPath: /health`, `ELEVENLABS_MODEL=v4_turbo`, and `TWILIO_VALIDATE_SIGNATURE=true`).
+3. Fill in the `sync: false` secrets: `PUBLIC_BASE_URL`, `OPENAI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `REDIS_URL`, and `DEMO_ACCESS_CODE`.
+4. Attach a custom domain to the Render service and update `PUBLIC_BASE_URL=https://<your-domain>`.
+5. In Twilio Console:
+   - Accept the **Predictive and Generative AI/ML Features Addendum** (*Voice → Settings → Privacy & Security*).
+   - Under **Phone Numbers → Active Numbers**, set **A Call Comes In** to `POST https://<your-domain>/twiml`.
+   - Enable **Conversation Relay Insights** to review live-call latency & waveform timelines after test calls.
 
 ---
 
@@ -110,6 +128,7 @@ Try clicking **Start Call**, pressing **`2`** (Haruka) or **`1`** (Takeshi), the
 - `npm run build` — Compile to `dist/`
 - `npm start` — Run compiled production server
 - `npm test` — Run all Vitest unit and WebSocket integration suites
+- `npm run sim:cli` — CLI simulator
 
 ## License
 

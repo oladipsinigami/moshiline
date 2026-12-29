@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: moshiline
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: starter
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8080"
+      - key: HOST
+        value: 0.0.0.0
+      - key: LLM_PROVIDER
+        value: openai
+      - key: OPENAI_MODEL
+        value: gpt-4o
+      - key: OPENAI_VERIFIER_MODEL
+        value: gpt-4o
+      - key: ELEVENLABS_MODEL
+        value: v4_turbo
+      - key: TTS_PRIMARY_PROVIDER
+        value: ElevenLabs
+      - key: TTS_FALLBACK_PROVIDER
+        value: Google
+      - key: TWILIO_VALIDATE_SIGNATURE
+        value: "true"
+      - key: CALLBACK_DELAY_SECONDS
+        value: "20"
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: DEMO_ACCESS_CODE
+        sync: false
