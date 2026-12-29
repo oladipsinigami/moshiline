@@ -35,6 +35,7 @@ describe('TwiML generation, canonical caller ID, and Twilio signature validation
     expect(xml).toContain('url="wss://moshiline.example.com/ws"');
     expect(xml).toContain('profanityFilter="false"');
     expect(xml).toContain('turnDetection="true"');
+    expect(xml).toContain('ignoreBackchannel="true"');
     expect(xml).toContain('applicationReconnect="true"');
     expect(xml).toContain('events="config-updated speaker-events tokens-played"');
     expect(xml).toContain('<Failover>');

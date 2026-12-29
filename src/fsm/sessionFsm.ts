@@ -33,6 +33,7 @@ export interface RelayConfigMessage {
     speechTimeout?: number;
     eotThreshold?: number;
     interruptSensitivity?: 'low' | 'medium' | 'high';
+    ignoreBackchannel?: boolean;
   };
 }
 
@@ -250,6 +251,7 @@ export function buildPersonaConfigMessage(
       speechTimeout: persona.turnDetection.speechTimeout,
       eotThreshold: persona.turnDetection.eotThreshold,
       interruptSensitivity: persona.turnDetection.interruptSensitivity,
+      ignoreBackchannel: true,
     },
   };
 }
@@ -292,6 +294,7 @@ export function buildLobbyConfigMessage(
       speechTimeout: 2100,
       eotThreshold: 0.8,
       interruptSensitivity: 'high',
+      ignoreBackchannel: true,
     },
   };
 }

@@ -223,6 +223,9 @@ export function buildConversationRelayTwiml(opts: BuildTwimlOptions): string {
     `speechTimeout="${activeTd.speechTimeout}"`,
     `eotThreshold="${activeTd.eotThreshold}"`,
     `echoPromptFiltering="true"`,
+    // Filters short learner fillers ("uh-huh", "yeah", "okay") so they do not interrupt the tutor
+    // Source: https://www.twilio.com/docs/voice/twiml/connect/conversationrelay
+    `ignoreBackchannel="true"`,
     `dtmfDetection="true"`,
     `interruptible="any"`,
     `interruptSensitivity="${activeTd.interruptSensitivity}"`,

@@ -138,9 +138,13 @@ describe('WebSocket end-to-end flows: DTMF, bilingual correction, barge-in, TTS 
     expect(allSpokenText).not.toContain('<en>');
     expect(allSpokenText).not.toContain('<correction');
 
-    // Wait briefly for profile correction persistence
-    await new Promise((r) => setTimeout(r, 40));
-    const profile = await instance.store.getProfile('+14155550101');
+    // Poll briefly for trailing <correction .../> tag to finish streaming and persist
+    let profile = await instance.store.getProfile('+14155550101');
+    const deadline = Date.now() + 2000;
+    while ((profile?.recentCorrections.length ?? 0) < 1 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+      profile = await instance.store.getProfile('+14155550101');
+    }
     expect(profile?.recentCorrections.length).toBe(1);
     expect(profile?.recentCorrections[0].corrected).toBe('私は学生です');
 
