@@ -198,6 +198,30 @@
       grid-template-columns: 1fr 1fr;
       gap: 4px;
     }
+    .persona-pick-row {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+    .persona-pick {
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--content);
+      color: var(--muted);
+      transition: border-color 160ms var(--ease), background-color 160ms var(--ease), color 160ms var(--ease);
+    }
+    .persona-pick:hover { color: var(--text); border-color: var(--border-strong); }
+    .persona-pick.active {
+      background: rgba(232, 74, 39, 0.16);
+      border-color: var(--primary);
+      color: var(--text);
+    }
     .mode-btn {
       font-size: 13px;
       font-weight: 600;
@@ -583,18 +607,26 @@
             Verified callback ready. Tap to answer
           </button>
 
+          <div id="startPersonaRow" class="persona-pick-row" role="group" aria-label="Choose who answers">
+            <button type="button" class="persona-pick active" data-start-digit="1" data-start-name="Takeshi">Takeshi</button>
+            <button type="button" class="persona-pick" data-start-digit="2" data-start-name="Haruka">Haruka</button>
+            <button type="button" class="persona-pick" data-start-digit="4" data-start-name="Mateo">Mateo</button>
+            <button type="button" class="persona-pick" data-start-digit="7" data-start-name="Master Lin">Master Lin</button>
+            <button type="button" class="persona-pick" data-start-digit="" data-start-name="MoshiLine">Lobby</button>
+          </div>
+
           <div class="mode-switch">
             <button id="modeHandsFree" type="button" class="mode-btn active">Hands-Free VAD</button>
             <button id="modePtt" type="button" class="mode-btn">Push-to-Talk</button>
           </div>
 
           <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:2px;">
-            <button id="btnDialCall" type="button" class="round-btn call" aria-label="Dial MoshiLine">
+            <button id="btnDialCall" type="button" class="round-btn call" aria-label="Call Takeshi">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
               </svg>
             </button>
-            <div style="font-size:12px;font-weight:700;">Dial MoshiLine</div>
+            <div id="dialLabel" style="font-size:13px;font-weight:700;">Call Takeshi</div>
             <div class="muted">Real mic VAD, neural voices &amp; live barge-in</div>
           </div>
         </div>
@@ -671,9 +703,14 @@
 
           <div class="duplex-row">
             <span id="vadMetricsLabel" class="mono-num">Pre-roll: 450ms · VAD tail: 780ms</span>
-            <button id="btnEchoGuard" type="button" class="mini-toggle" title="Enable if using speakers without headphones">
-              Echo Guard: Off
-            </button>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button id="btnTogglePrompts" type="button" class="mini-toggle" title="Show sample lines to try">
+                Prompts
+              </button>
+              <button id="btnEchoGuard" type="button" class="mini-toggle" title="Enable if using speakers without headphones">
+                Echo Guard: Off
+              </button>
+            </div>
           </div>
 
           <div id="noMicPad" class="nomic-pad hidden">
@@ -2071,9 +2108,10 @@
       if (isCallback) {
         AudioEngine.playConnectClick();
       } else {
+        const targetName = customParams.startName || 'MoshiLine';
         setPhase('dialing');
         setConnState('Dialing');
-        $('dialingLabel').textContent = 'Calling MoshiLine…';
+        $('dialingLabel').textContent = `Calling ${targetName}…`;
         AudioEngine.playRingback();
         await new Promise((r) => setTimeout(r, 700));
         if (myToken !== state.dialToken) return;
@@ -2145,8 +2183,11 @@
           customParameters: { userPhone: callerId, ...customParams },
         };
         ws.send(JSON.stringify(setup));
-        addBubble('sys', 'CALL CONNECTED', isCallback ? `Answered callback (${customParams.callbackJobId})` : 'Full-duplex Conversation Relay call started');
-        if (welcomeGreeting) {
+        const hasStartDigit = !isCallback && Boolean(customParams.startDigit);
+        addBubble('sys', 'CALL CONNECTED', isCallback ? `Answered callback (${customParams.callbackJobId})` : hasStartDigit ? `Connecting straight to ${customParams.startName || 'persona'}` : 'Full-duplex Conversation Relay call started');
+        if (hasStartDigit) {
+          sendDtmf(customParams.startDigit);
+        } else if (welcomeGreeting) {
           addBubble('en', 'NPC · welcomeGreeting', welcomeGreeting);
           NeuralPlayer.enqueue({ lang: 'en-US', personaId: 'LOBBY', text: welcomeGreeting });
         }
@@ -2281,9 +2322,35 @@
     }
 
     /* ================= CONTROLS WIRING ================= */
-    $('btnDialCall').onclick = () => beginDialing();
+    let selectedStartDigit = '1';
+    let selectedStartName = 'Takeshi';
+    document.querySelectorAll('#startPersonaRow .persona-pick').forEach((btn) => {
+      btn.onclick = () => {
+        selectedStartDigit = btn.dataset.startDigit || '';
+        selectedStartName = btn.dataset.startName || 'MoshiLine';
+        document.querySelectorAll('#startPersonaRow .persona-pick').forEach((b) => b.classList.toggle('active', b === btn));
+        const label = selectedStartDigit ? `Call ${selectedStartName}` : 'Dial MoshiLine';
+        $('dialLabel').textContent = label;
+        $('btnDialCall').setAttribute('aria-label', label);
+      };
+    });
+
+    $('btnDialCall').onclick = () =>
+      beginDialing(selectedStartDigit ? { startDigit: selectedStartDigit, startName: selectedStartName } : {});
     $('btnCancelDial').onclick = () => hangUp();
     $('btnHangup').onclick = () => hangUp();
+
+    $('btnTogglePrompts').onclick = () => {
+      const pad = $('noMicPad');
+      const willOpen = pad.classList.contains('hidden');
+      pad.classList.toggle('hidden', !willOpen);
+      $('btnTogglePrompts').classList.toggle('on', willOpen);
+      if (willOpen && state.micAvailable) {
+        $('noMicNotice').textContent = 'Try saying these out loud (or tap to send)';
+      } else if (willOpen) {
+        $('noMicNotice').textContent = 'Mic unavailable. Use voice lines below';
+      }
+    };
 
     $('modeHandsFree').onclick = () => {
       state.handsFree = true;

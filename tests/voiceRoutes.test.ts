@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type MoshiLineApp } from '../src/server.js';
 import { loadEnv } from '../src/config/env.js';
 import { createLlmProvider } from '../src/llm/index.js';
+import { createPersonas } from '../src/config/personas.js';
 import {
+  VoiceService,
   VoiceUnavailableError,
   type VoiceCapabilities,
   type VoiceServiceLike,
@@ -196,5 +198,36 @@ describe('Voice API routes (/api/voice/*)', () => {
     });
     const compatLlm = createLlmProvider(compatEnv, logger);
     expect(compatLlm.name).toBe('openai');
+  });
+
+  it('reports groq-whisper STT capability when OPENAI_BASE_URL points to Groq', () => {
+    const groqEnv = loadEnv({
+      NODE_ENV: 'test',
+      LLM_PROVIDER: 'openai',
+      OPENAI_API_KEY: 'gsk_test_key',
+      OPENAI_BASE_URL: 'https://api.groq.com/openai/v1',
+      OPENAI_STT_MODEL: 'whisper-large-v3-turbo',
+    });
+    const groqSvc = new VoiceService({
+      env: groqEnv,
+      personas: createPersonas(groqEnv),
+      llmProviderName: 'openai',
+    });
+    expect(groqSvc.getCapabilities().sttProvider).toBe('groq-whisper');
+    groqSvc.close();
+
+    const openaiEnv = loadEnv({
+      NODE_ENV: 'test',
+      LLM_PROVIDER: 'openai',
+      OPENAI_API_KEY: 'sk_test_key',
+      OPENAI_BASE_URL: '',
+    });
+    const openaiSvc = new VoiceService({
+      env: openaiEnv,
+      personas: createPersonas(openaiEnv),
+      llmProviderName: 'openai',
+    });
+    expect(openaiSvc.getCapabilities().sttProvider).toBe('openai-whisper');
+    openaiSvc.close();
   });
 });

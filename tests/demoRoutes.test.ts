@@ -129,7 +129,15 @@ describe('Demo routes: /favicon.ico and /api/sim/events SSE stream', () => {
 
   it('reports twilioWebrtcConfigured on /health, serves /vendor/twilio.min.js, and issues valid AccessTokens on /api/twilio/token', async () => {
     instance = await createServer({
-      env: loadEnv({ NODE_ENV: 'test', LLM_PROVIDER: 'mock', DEMO_ACCESS_CODE: 'secret-code' }),
+      env: loadEnv({
+        NODE_ENV: 'test',
+        LLM_PROVIDER: 'mock',
+        DEMO_ACCESS_CODE: 'secret-code',
+        TWILIO_ACCOUNT_SID: '',
+        TWILIO_API_KEY: '',
+        TWILIO_API_SECRET: '',
+        TWILIO_TWIML_APP_SID: '',
+      }),
       logger: false,
     });
 

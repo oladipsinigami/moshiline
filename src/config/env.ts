@@ -41,6 +41,7 @@ const envSchema = z.object({
   OPENAI_BASE_URL: optionalString,
   OPENAI_MODEL: z.string().default('gpt-4o'),
   OPENAI_VERIFIER_MODEL: z.string().default('gpt-4o'),
+  OPENAI_STT_MODEL: optionalString,
   OLLAMA_BASE_URL: z.string().default('http://127.0.0.1:11434/v1'),
   OLLAMA_MODEL: z.string().default('qwen2.5:3b'),
   ANTHROPIC_API_KEY: optionalString,

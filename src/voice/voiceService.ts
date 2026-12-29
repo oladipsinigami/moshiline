@@ -243,8 +243,15 @@ export class VoiceService implements VoiceServiceLike {
     this.llmProviderName = deps.llmProviderName;
     this.logger = deps.logger;
     this.openaiClient = deps.env.OPENAI_API_KEY
-      ? new OpenAI({ apiKey: deps.env.OPENAI_API_KEY })
+      ? new OpenAI({
+          apiKey: deps.env.OPENAI_API_KEY,
+          ...(deps.env.OPENAI_BASE_URL ? { baseURL: deps.env.OPENAI_BASE_URL } : {}),
+        })
       : null;
+  }
+
+  private isGroqBaseUrl(): boolean {
+    return Boolean(this.env.OPENAI_BASE_URL?.toLowerCase().includes('groq.com'));
   }
 
   getCapabilities(): VoiceCapabilities {
@@ -254,7 +261,9 @@ export class VoiceService implements VoiceServiceLike {
         ? 'edge-tts'
         : 'browser_tts';
     const sttProvider = this.env.OPENAI_API_KEY
-      ? 'openai-whisper'
+      ? this.isGroqBaseUrl()
+        ? 'groq-whisper'
+        : 'openai-whisper'
       : this.env.DEEPGRAM_API_KEY
         ? 'deepgram'
         : this.env.LOCAL_VOICE_ENABLED
@@ -494,26 +503,29 @@ export class VoiceService implements VoiceServiceLike {
     const useAuto = !rawHint || rawHint.toLowerCase() === 'auto';
     const t0 = Date.now();
 
-    // Priority 1: OpenAI Whisper
+    // Priority 1: OpenAI-compatible Whisper (OpenAI or Groq)
     if (this.openaiClient) {
+      const isGroq = this.isGroqBaseUrl();
+      const sttModel = this.env.OPENAI_STT_MODEL ?? (isGroq ? 'whisper-large-v3-turbo' : 'whisper-1');
+      const sttProvider = isGroq ? 'groq-whisper' : 'openai-whisper';
       try {
         const file = await toFile(req.audio, `speech${ext}`, {
           type: req.mimeType || 'audio/webm',
         });
         const resp = await this.openaiClient.audio.transcriptions.create({
           file,
-          model: 'whisper-1',
+          model: sttModel,
           prompt,
           ...(useAuto ? {} : { language: rawHint.split('-')[0].toLowerCase() }),
         });
         return {
           text: (resp.text || '').trim(),
           language: useAuto ? null : rawHint,
-          provider: 'openai-whisper',
+          provider: sttProvider,
           durationMs: Date.now() - t0,
         };
       } catch (err) {
-        this.logger?.warn(`OpenAI Whisper failed, trying fallback: ${(err as Error).message}`);
+        this.logger?.warn(`${sttProvider} failed, trying fallback: ${(err as Error).message}`);
       }
     }
 
