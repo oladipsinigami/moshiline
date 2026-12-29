@@ -37,6 +37,14 @@ else:
     _EDGE_IMPORT_ERROR = None
 
 _whisper_models: Dict[str, Any] = {}
+_tts_semaphore: Optional[asyncio.Semaphore] = None
+
+
+def _get_tts_semaphore() -> asyncio.Semaphore:
+    global _tts_semaphore
+    if _tts_semaphore is None:
+        _tts_semaphore = asyncio.Semaphore(2)
+    return _tts_semaphore
 
 
 def _emit(payload: Dict[str, Any]) -> None:
@@ -72,21 +80,33 @@ async def _handle_tts(req: Dict[str, Any]) -> Dict[str, Any]:
     rate = str(req.get("rate") or "+0%").strip()
     pitch = str(req.get("pitch") or "+0Hz").strip()
 
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
-    chunks = bytearray()
-    async for chunk in communicate.stream():
-        if chunk.get("type") == "audio" and chunk.get("data"):
-            chunks.extend(chunk["data"])
+    async def _synthesize_once() -> bytearray:
+        communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
+        chunks = bytearray()
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                chunks.extend(chunk["data"])
+        if not chunks:
+            raise RuntimeError(f"edge-tts returned empty audio for voice {voice}")
+        return chunks
 
-    if not chunks:
-        raise RuntimeError(f"edge-tts returned empty audio for voice {voice}")
+    last_err: Optional[Exception] = None
+    async with _get_tts_semaphore():
+        for attempt in range(2):
+            try:
+                chunks = await asyncio.wait_for(_synthesize_once(), timeout=6.5)
+                return {
+                    "ok": True,
+                    "audioBase64": base64.b64encode(bytes(chunks)).decode("ascii"),
+                    "contentType": "audio/mpeg",
+                    "voice": voice,
+                }
+            except Exception as exc:
+                last_err = exc
+                if attempt == 0:
+                    await asyncio.sleep(0.25)
 
-    return {
-        "ok": True,
-        "audioBase64": base64.b64encode(bytes(chunks)).decode("ascii"),
-        "contentType": "audio/mpeg",
-        "voice": voice,
-    }
+    raise RuntimeError(str(last_err or f"edge-tts failed for voice {voice}"))
 
 
 def _decode_to_16k_f32(path: str) -> Any:

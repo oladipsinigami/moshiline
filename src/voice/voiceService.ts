@@ -246,6 +246,8 @@ export class VoiceService implements VoiceServiceLike {
       ? new OpenAI({
           apiKey: deps.env.OPENAI_API_KEY,
           ...(deps.env.OPENAI_BASE_URL ? { baseURL: deps.env.OPENAI_BASE_URL } : {}),
+          timeout: 8000,
+          maxRetries: 1,
         })
       : null;
   }
@@ -580,7 +582,7 @@ export class VoiceService implements VoiceServiceLike {
         initialPrompt: prompt,
         model: this.env.LOCAL_WHISPER_MODEL,
       },
-      25000,
+      this.openaiClient ? 8000 : 25000,
     );
 
     return {
@@ -594,26 +596,56 @@ export class VoiceService implements VoiceServiceLike {
   async warmup(opts?: WarmupOptions): Promise<WarmupResult> {
     const caps = this.getCapabilities();
     const greetingText = opts?.greetingText?.trim();
-    const greetingPromise =
-      greetingText && caps.neuralTts
-        ? this.synthesize({
-            text: greetingText,
+    const targetPersonaId = opts?.personaId && opts.personaId in this.personas
+      ? (opts.personaId as PersonaId)
+      : null;
+
+    const greetingPromise = (async () => {
+      if (!caps.neuralTts) return false;
+      let ok = false;
+      if (targetPersonaId) {
+        const persona = this.personas[targetPersonaId];
+        if (persona.entranceLineTarget?.trim()) {
+          ok = (await this.synthesize({
+            text: persona.entranceLineTarget,
+            lang: persona.ttsLanguage,
+            personaId: targetPersonaId,
+          }).then(() => true).catch((err) => {
+            this.logger?.warn(`Entrance target TTS pre-cache skipped: ${(err as Error).message}`);
+            return false;
+          })) || ok;
+        }
+        if (persona.entranceLineEn?.trim()) {
+          ok = (await this.synthesize({
+            text: persona.entranceLineEn,
             lang: 'en-US',
-            personaId: opts?.personaId || 'LOBBY',
-          })
-            .then(() => true)
-            .catch((err) => {
-              this.logger?.warn(`Greeting TTS pre-cache skipped: ${(err as Error).message}`);
-              return false;
-            })
-        : Promise.resolve(false);
+            personaId: targetPersonaId,
+          }).then(() => true).catch((err) => {
+            this.logger?.warn(`Entrance EN TTS pre-cache skipped: ${(err as Error).message}`);
+            return false;
+          })) || ok;
+        }
+      } else if (greetingText) {
+        ok = await this.synthesize({
+          text: greetingText,
+          lang: 'en-US',
+          personaId: opts?.personaId || 'LOBBY',
+        })
+          .then(() => true)
+          .catch((err) => {
+            this.logger?.warn(`Greeting TTS pre-cache skipped: ${(err as Error).message}`);
+            return false;
+          });
+      }
+      return ok;
+    })();
 
     if (this.env.OPENAI_API_KEY || this.env.DEEPGRAM_API_KEY || !this.env.LOCAL_VOICE_ENABLED) {
       const greetingCached = await greetingPromise;
       return {
         warmed: true,
         provider: caps.sttProvider,
-        ...(greetingText ? { greetingCached } : {}),
+        ...(greetingText || targetPersonaId ? { greetingCached } : {}),
       };
     }
 

@@ -19,6 +19,8 @@ export class OpenAiProvider implements LLMProvider {
     this.client = new OpenAI({
       apiKey: opts.apiKey,
       ...(opts.baseURL ? { baseURL: opts.baseURL } : {}),
+      timeout: 12000,
+      maxRetries: 1,
     });
     this.model = opts.model;
     this.verifierModel = opts.verifierModel;
@@ -36,7 +38,7 @@ export class OpenAiProvider implements LLMProvider {
         {
           model: this.model,
           stream: true,
-          max_tokens: 260,
+          max_tokens: 170,
           temperature: 0.65,
           tools: getOpenAiTools(),
           tool_choice: 'auto',
@@ -50,7 +52,7 @@ export class OpenAiProvider implements LLMProvider {
           {
             model: this.model,
             stream: true,
-            max_tokens: 260,
+            max_tokens: 170,
             temperature: 0.65,
             messages,
           },

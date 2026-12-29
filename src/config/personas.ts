@@ -760,6 +760,7 @@ export function buildPersonaSystemPrompt(persona: PersonaDefinition, ctx: Prompt
     'STRICT OUTPUT & TAG RULES:',
     '- EVERY spoken word MUST be inside either <en>...</en> (English voice routing) or <target>...</target> (native target-language TTS routing).',
     '- NEVER put markdown (*, #, -), SSML (<break>), emojis, or [neutral] anywhere.',
+    '- LIVE PHONE BREVITY: Keep every turn tight (1-2 short spoken sentences, under 30 words per segment) so the call feels like a fast back-and-forth phone conversation, not a monologue.',
     `- Allowed ElevenLabs audio tags (use sparingly, max 1 per sentence, NEVER [neutral]): ${persona.voice.preferredAudioTags.join(', ')}.`,
     ...persona.antiDriftRules.map((r) => `- ${r}`),
     '',

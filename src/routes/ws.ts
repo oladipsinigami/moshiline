@@ -165,6 +165,7 @@ export async function registerWsRoutes(
       tailTimer: NodeJS.Timeout | null;
     } | null = null;
     let silenceTimer: NodeJS.Timeout | null = null;
+    let silenceNudgeSentForTurn = false;
     let closed = false;
 
     const clearSilenceTimer = () => {
@@ -219,12 +220,13 @@ export async function registerWsRoutes(
 
     const armSilenceTimerIfReady = () => {
       clearSilenceTimer();
-      if (!fsm || closed || !llmDone || agentIsSpeaking || fsm.state === 'CALLBACK_CLOSING' || fsm.state === 'ENDED') {
+      if (!fsm || closed || silenceNudgeSentForTurn || !llmDone || agentIsSpeaking || fsm.state === 'CALLBACK_CLOSING' || fsm.state === 'ENDED') {
         return;
       }
       silenceTimer = setTimeout(() => {
         silenceTimer = null;
-        if (!fsm || closed || fsm.state === 'CALLBACK_CLOSING' || fsm.state === 'ENDED') return;
+        if (!fsm || closed || silenceNudgeSentForTurn || fsm.state === 'CALLBACK_CLOSING' || fsm.state === 'ENDED') return;
+        silenceNudgeSentForTurn = true;
         const activePersona = fsm.getActivePersona();
         if (!activePersona) {
           sendSegmentedReply('Take your time! Press 1 to 9 to pick a persona, or say which language you want.', 'en-US');
@@ -702,6 +704,7 @@ export async function registerWsRoutes(
       if (msg.type === 'prompt') {
         const prompt = msg as IncomingPrompt;
         if (prompt.last === false) return; // Ignore interim partial prompts
+        silenceNudgeSentForTurn = false;
         if (typeof prompt.voicePrompt === 'string') {
           void handleUserTurn(prompt.voicePrompt);
         }
@@ -711,6 +714,7 @@ export async function registerWsRoutes(
       if (msg.type === 'dtmf') {
         const dtmf = msg as IncomingDtmf;
         const digit = String(dtmf.digit ?? '');
+        silenceNudgeSentForTurn = false;
         clearSilenceTimer();
         abortActiveTurn();
 

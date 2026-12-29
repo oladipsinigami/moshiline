@@ -974,7 +974,7 @@
       speakerOn: true,
       captionsOn: true,
       handsFree: true,
-      echoGuard: false,
+      echoGuard: true,
       muted: false,
       keypadOpen: false,
       xrayOpen: false,
@@ -1387,6 +1387,7 @@
       silenceMs: 0,
       recordStartMs: 0,
       lastFrameMs: 0,
+      postNpcCooldownUntil: 0,
       browserRec: null,
 
       async open() {
@@ -1507,6 +1508,8 @@
         }
         if (!isSpeaking) {
           this.bargeOnMs = 0;
+          this.speechOnMs = 0;
+          this.postNpcCooldownUntil = performance.now() + 350;
           if (!caps.serverStt && state.connected && state.handsFree && !state.muted && state.usingBrowserSttFallback) {
             this.startBrowserStt();
           }
@@ -1560,8 +1563,8 @@
             body: blob,
           });
           if (res.status === 503) {
-            caps.serverStt = false;
-            this.fallbackToBrowserStt();
+            logTelemetry('STT_TRANSIENT_503', 'Server STT returned 503; keeping server STT enabled');
+            setCaption('Line Hiccup', activeSttLang || 'en-US', 'Missed that audio turn. Try saying it again.', false);
             return;
           }
           if (!res.ok) throw new Error(`STT HTTP ${res.status}`);
@@ -1570,6 +1573,7 @@
           logTelemetry('STT_DONE', { provider: data.provider, lang: data.language, ms: Math.round(performance.now() - t0), text });
           if (text && state.connected) {
             $('interimLine').classList.add('hidden');
+            setCaption('You', data.language || activeSttLang || 'en-US', text, false);
             sendPrompt(text, false, data.language || activeSttLang || 'en-US');
           }
         } catch (err) {
@@ -1687,7 +1691,7 @@
             } else if (state.handsFree) {
               const speechThresh = Math.max(this.noiseFloor * 2.5, 0.022);
               const bargeThresh = Math.max(this.noiseFloor * 3.4, 0.055);
-              const silenceTailMs = Math.max(650, Math.min(1800, activeTurnMinSilence + 280));
+              const silenceTailMs = Math.max(480, Math.min(1100, activeTurnMinSilence + 120));
 
               if (state.npcSpeaking) {
                 if (!state.echoGuard && rms > bargeThresh) {
@@ -1699,6 +1703,8 @@
                 } else {
                   this.bargeOnMs = Math.max(0, this.bargeOnMs - dt * 1.5);
                 }
+              } else if (now < this.postNpcCooldownUntil) {
+                this.speechOnMs = 0;
               } else if (!state.recording) {
                 if (rms > speechThresh) {
                   this.speechOnMs += dt;
@@ -1810,7 +1816,7 @@
 
     function updateCallVisuals() {
       $('activeStt').textContent = caps.serverStt ? 'auto' : activeSttLang;
-      const tailMs = Math.max(650, Math.min(1800, activeTurnMinSilence + 280));
+      const tailMs = Math.max(480, Math.min(1100, activeTurnMinSilence + 120));
       $('vadMetricsLabel').textContent = state.handsFree
         ? `Pre-roll: ${PRE_ROLL_MS}ms · VAD tail: ${tailMs}ms${state.echoGuard ? ' · Guarded' : ' · Duplex'}`
         : 'Push-to-Talk active (Pre-roll on)';
@@ -2092,13 +2098,20 @@
       const isCallback = Boolean(customParams.callbackJobId);
       sessionCorrections = 0;
 
-      // Start mic permission, greeting fetch & Whisper + greeting TTS pre-warm concurrently with ringback
+      const startDigitToPersona = { '1': 'ja_yakuza', '2': 'ja_standard', '4': 'es_pana', '7': 'zh_elder' };
+      const warmPersonaId = customParams.startingPersonaId || startDigitToPersona[customParams.startDigit] || 'LOBBY';
+
+      // Start mic permission, greeting fetch & Whisper + greeting/entrance TTS pre-warm concurrently with ringback
       const welcomePromise = fetchWelcomeGreeting(callSid, customParams).then((greeting) => {
         fetch(apiUrl('/api/voice/warmup'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(
-            greeting ? { greetingText: greeting, personaId: 'LOBBY' } : {},
+            warmPersonaId !== 'LOBBY'
+              ? { personaId: warmPersonaId }
+              : greeting
+                ? { greetingText: greeting, personaId: 'LOBBY' }
+                : {},
           ),
         }).catch(() => {});
         return greeting;
