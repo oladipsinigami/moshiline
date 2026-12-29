@@ -3,95 +3,301 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MoshiLine — Judge Demo Trigger</title>
+  <title>MoshiLine · Call Takeshi right now</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
+    :root {
+      --bg: #11100E;
+      --lamp: #1E1915;
+      --surface: #1A1815;
+      --surface-2: #221F1B;
+      --border: #322D27;
+      --border-strong: #4A4239;
+      --ink: #F5EFE6;
+      --muted: #ABA294;
+      --accent: #E84A27;
+      --accent-hover: #F46342;
+      --accent-ink: #FFF9F2;
+      --ok: #1F9D6B;
+      --ok-soft: rgba(31, 157, 107, 0.14);
+      --ok-ink: #8EE2BD;
+      --warn: #D99B26;
+      --warn-soft: rgba(217, 155, 38, 0.14);
+      --warn-ink: #F4CF7B;
+      --err: #DC4C41;
+      --err-soft: rgba(220, 76, 65, 0.14);
+      --err-ink: #F6AEA7;
+      --font-display: 'Space Grotesk', system-ui, sans-serif;
+      --font-body: 'Inter', system-ui, sans-serif;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
     body {
       margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      background: #0b0f17;
-      color: #e6edf7;
-      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      padding: 20px;
+      min-height: 100dvh;
+      background:
+        radial-gradient(ellipse 80% 55% at 50% 0%, var(--lamp) 0%, var(--bg) 72%);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 15px;
+      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
     }
-    .panel {
+    .header {
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 20px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .wordmark {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .wordmark-mark {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--accent);
+      display: inline-block;
+    }
+    .nav-link {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--muted);
+      text-decoration: none;
+      white-space: nowrap;
+      transition: color 160ms var(--ease);
+    }
+    .nav-link:hover { color: var(--ink); }
+    .stage {
+      flex: 1;
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 36px 24px 56px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+    }
+    h1 {
+      font-family: var(--font-display);
+      font-size: clamp(2.6rem, 6.2vw, 4.4rem);
+      font-weight: 700;
+      line-height: 0.98;
+      letter-spacing: -0.04em;
+      margin: 0 0 18px;
+      color: var(--ink);
+    }
+    .subtitle {
+      margin: 0 0 28px;
+      max-width: 48ch;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1.55;
+    }
+    .mode-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 28px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .mode-pill.live {
+      border-color: rgba(31, 157, 107, 0.55);
+      background: var(--ok-soft);
+      color: var(--ok-ink);
+    }
+    .mode-pill.sim {
+      border-color: rgba(217, 155, 38, 0.5);
+      background: var(--warn-soft);
+      color: var(--warn-ink);
+    }
+    .desk {
       width: 100%;
       max-width: 440px;
-      background: #131a26;
-      border: 1px solid #28354d;
-      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
       padding: 28px;
-      box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+      text-align: left;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
     }
-    h1 { margin: 0 0 8px; font-size: 22px; }
-    p { margin: 0 0 20px; color: #8ea0bf; font-size: 14px; line-height: 1.5; }
-    label { display: block; font-size: 12px; color: #9db0d1; margin: 14px 0 6px; font-weight: 600; }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      margin: 0 0 7px;
+    }
+    label + input { margin-bottom: 18px; }
     input {
       width: 100%;
-      box-sizing: border-box;
-      padding: 11px 12px;
-      border-radius: 9px;
-      border: 1px solid #28354d;
-      background: #0b0f17;
-      color: #e6edf7;
-      font-size: 14px;
-    }
-    input:focus { outline: none; border-color: #38bdf8; }
-    button {
-      width: 100%;
-      margin-top: 20px;
-      padding: 12px;
-      border-radius: 9px;
-      border: none;
-      background: #38bdf8;
-      color: #05121d;
-      font-weight: 700;
+      padding: 13px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
       font-size: 15px;
-      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
     }
-    button:hover { background: #7dd3fc; }
-    .msg { margin-top: 14px; font-size: 13px; padding: 10px 12px; border-radius: 8px; display: none; }
-    .msg.ok { display: block; background: rgba(16,185,129,0.16); border: 1px solid #10b981; color: #6ee7b7; }
-    .msg.err { display: block; background: rgba(239,68,68,0.16); border: 1px solid #ef4444; color: #fca5a5; }
-    .links { margin-top: 18px; text-align: center; font-size: 12px; }
-    .links a { color: #38bdf8; text-decoration: none; }
-    .mode-pill {
-      display: inline-block;
-      margin-bottom: 14px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 12px;
+    input::placeholder { color: #756E63; }
+    input:focus {
+      outline: none;
+      border-color: var(--accent);
+      background: #141210;
+    }
+    button[type="submit"] {
+      width: 100%;
+      margin-top: 6px;
+      padding: 14px 18px;
+      border-radius: 10px;
+      border: none;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-family: var(--font-display);
       font-weight: 600;
-      border: 1px solid #28354d;
-      background: #0b0f17;
-      color: #8ea0bf;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      transition: background-color 160ms var(--ease), transform 140ms var(--ease);
     }
-    .mode-pill.live { border-color: #10b981; color: #6ee7b7; background: rgba(16,185,129,0.14); }
-    .mode-pill.sim { border-color: #f59e0b; color: #fcd34d; background: rgba(245,158,11,0.14); }
+    button[type="submit"]:hover:not(:disabled) { background: var(--accent-hover); }
+    button[type="submit"]:active:not(:disabled) { transform: scale(0.985); }
+    button[type="submit"]:disabled { opacity: 0.6; cursor: not-allowed; }
+    .msg {
+      margin-top: 16px;
+      font-size: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      display: none;
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+    }
+    .msg.ok {
+      display: block;
+      background: var(--ok-soft);
+      border: 1px solid rgba(31, 157, 107, 0.55);
+      color: var(--ok-ink);
+    }
+    .msg.err {
+      display: block;
+      background: var(--err-soft);
+      border: 1px solid rgba(220, 76, 65, 0.55);
+      color: var(--err-ink);
+    }
+    .dial-preview {
+      width: 100%;
+      max-width: 540px;
+      margin-top: 28px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px 22px;
+      font-size: 14px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .dial-preview strong {
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-weight: 600;
+      margin-right: 4px;
+    }
+    .sim-row {
+      margin-top: 18px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .sim-row a {
+      color: var(--ink);
+      text-decoration: underline;
+      text-decoration-color: var(--border-strong);
+      text-underline-offset: 4px;
+      transition: color 160ms var(--ease), text-decoration-color 160ms var(--ease);
+    }
+    .sim-row a:hover {
+      color: var(--accent-hover);
+      text-decoration-color: var(--accent);
+    }
+    @media (max-width: 520px) {
+      .header { padding: 16px; }
+      .stage { padding: 24px 16px 40px; }
+      .desk { padding: 22px 18px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition-duration: 0.01ms !important; }
+    }
   </style>
 </head>
 <body>
-  <div class="panel">
-    <div id="modePill" class="mode-pill">Checking server status…</div>
-    <h1>Call Me Now — MoshiLine</h1>
-    <p>Enter your phone number in E.164 format and the judge access code to receive a live Twilio Conversation Relay call from our 9-persona language tutor NPC.</p>
+  <header class="header">
+    <a class="wordmark" href="./simulator">
+      <span class="wordmark-mark" aria-hidden="true"></span>
+      MoshiLine
+    </a>
+    <a class="nav-link" href="./simulator">Open browser phone</a>
+  </header>
 
-    <form id="demoForm">
-      <label for="phoneNumber">Phone Number (E.164)</label>
-      <input id="phoneNumber" type="tel" placeholder="+14155550199" required />
+  <main class="stage">
+    <h1>Call Takeshi right now</h1>
+    <p class="subtitle">Practice real spoken Japanese, Spanish, or Mandarin over a live Twilio phone call. Get corrected mid-sentence in the same voice, then receive a verified grammar callback.</p>
 
-      <label for="accessCode">Demo Access Code</label>
-      <input id="accessCode" type="password" placeholder="Enter code from Devpost testing notes" required />
+    <div id="modePill" class="mode-pill">Checking server status...</div>
 
-      <button type="submit" id="submitBtn">Place Live Call</button>
-    </form>
+    <div class="desk">
+      <form id="demoForm">
+        <label for="phoneNumber">Phone number (E.164)</label>
+        <input id="phoneNumber" type="tel" placeholder="+14155550199" autocomplete="tel" required />
 
-    <div class="msg" id="statusMsg"></div>
-    <div class="links">
-      No phone credit yet? <a id="simLink" href="./simulator">Open the $0 Browser Simulator →</a>
+        <label for="accessCode">Judge access code</label>
+        <input id="accessCode" type="password" placeholder="Enter code from Devpost testing notes" required />
+
+        <button type="submit" id="submitBtn">Place live call</button>
+      </form>
+
+      <div class="msg" id="statusMsg" role="status" aria-live="polite"></div>
     </div>
-  </div>
+
+    <div class="dial-preview" aria-label="Featured persona keypad shortcuts">
+      <span><strong>1</strong>Takeshi</span>
+      <span><strong>2</strong>Haruka</span>
+      <span><strong>4</strong>Mateo</span>
+      <span><strong>7</strong>Master Lin</span>
+    </div>
+
+    <div class="sim-row">
+      Testing without phone credit? <a id="simLink" href="./simulator">Try the browser phone simulator</a>
+    </div>
+  </main>
 
   <script>
     const BASE_PATH = location.pathname.replace(/\/(public\/)?demo(\.html)?\/?$/, '').replace(/\/+$/, '');
@@ -110,7 +316,7 @@
           modePill.textContent = `Live PSTN · ${h.ttsPrimaryProvider} ${h.elevenLabsModel} · LLM: ${h.llmProvider}`;
           modePill.className = 'mode-pill live';
         } else {
-          modePill.textContent = `$0 Simulated Mode · LLM: ${h.llmProvider} (Twilio not configured)`;
+          modePill.textContent = `$0 simulated mode · LLM: ${h.llmProvider} (Twilio not configured)`;
           modePill.className = 'mode-pill sim';
         }
       })
@@ -138,7 +344,7 @@
           statusMsg.textContent = data.error || 'Could not place call';
         } else {
           statusMsg.className = 'msg ok';
-          statusMsg.textContent = `Call initiated (${data.mode}) — SID: ${data.callSid}. Max duration: ${data.maxDurationSeconds}s.`;
+          statusMsg.textContent = `Call initiated (${data.mode}) SID: ${data.callSid}. Max duration: ${data.maxDurationSeconds}s.`;
         }
       } catch (err) {
         statusMsg.className = 'msg err';
