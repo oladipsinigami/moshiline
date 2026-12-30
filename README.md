@@ -1,20 +1,26 @@
 # MoshiLine
 
-Maya studied Japanese on flashcards for 400 days, then froze the moment someone actually spoke to her in Tokyo. MoshiLine fixes that with a screen-free phone call: dial in, press **`1`** for **Takeshi (the Tokyo Yakuza Boss)**, get roasted and corrected mid-sentence in the **exact same ElevenLabs v4 voice**, and get called back 20 seconds later with a verified grammar ruling.
+Maya studied Japanese on flashcards for 400 days, then froze the moment someone actually spoke to her in Tokyo — and millions of learners are forced to study through English instead of their own native language. MoshiLine fixes both with a screen-free phone call: dial in, press **`1`** for **Takeshi (the Tokyo Yakuza Boss)**, get roasted and corrected mid-sentence in the **exact same ElevenLabs v4 voice** in **any of 15 native coaching languages**, and get called back 20 seconds later with a verified grammar ruling.
 
 > Built for the **Twilio Voice AI Hackathon — Track 2: The Voice-First NPC**.  
-> 9 characters · 3 languages (Japanese, Spanish, Mandarin) · Zero screen required · MIT licensed.
+> 9 characters · 3 target languages (Japanese, Spanish, Mandarin) · **15 native coaching languages** · Zero screen required · MIT licensed.
+
+<p align="center">
+  <img src="docs/simulator-ui.png" alt="MoshiLine Roasted Cocoa & Tangerine Browser Phone Simulator" width="46%" />
+  &nbsp;&nbsp;
+  <img src="docs/demo-ui.png" alt="MoshiLine Judge Demo Dialer Console" width="50%" />
+</p>
 
 ---
 
 ## Try It Right Now
 
-### 1. Live Judge Demo Trigger (Twilio PSTN)
-- Hosted trigger URL: `https://<your-custom-domain>/demo` *(set `PUBLIC_BASE_URL` and deploy via [render.yaml](./render.yaml))*
+### 1. Live Judge Demo Trigger (Twilio PSTN / WebRTC)
+- Hosted trigger URL: `https://<your-domain>/demo` *(deploy in 3 minutes via [`render.yaml`](./render.yaml) — free tier ready)*
 - Dialable phone number: `<your-twilio-phone-number>` *(configure `POST https://<your-domain>/twiml` in Twilio Console)*
 
 ### 2. Zero-Dollar (`$0`) Live Browser Call on Your Machine
-Practice live with your real microphone, full-duplex acoustic barge-in, neural voices for all 9 personas (`edge-tts`), and local multilingual Whisper STT (`faster-whisper`) — zero Twilio account or paid API keys required.
+Practice live with your real microphone, full-duplex acoustic barge-in, adaptive noise floor + peak-energy VAD gate, neural voices for all 9 personas and 15 coaching languages (`edge-tts`), and fast multilingual Whisper STT (`groq-whisper` or local `faster-whisper`).
 
 ```powershell
 # Windows PowerShell
@@ -32,22 +38,29 @@ node dist/index.js
 ```
 Open `http://127.0.0.1:8080/simulator` (or `http://127.0.0.1:8080/demo`).
 
-### Optional: Free Open-Ended AI Brain with Ollama (`$0`)
-By default MoshiLine uses the instant `$0` `mock` brain. For free, open-ended multilingual AI conversations on your machine:
-1. Install [Ollama](https://ollama.com) and run `ollama pull qwen2.5:3b`.
-2. Re-run the launcher — it auto-detects Ollama and sets `LLM_PROVIDER=ollama OLLAMA_MODEL=qwen2.5:3b` (or set `OPENAI_BASE_URL` for LM Studio / Groq / Gemini OpenAI-compat / OpenRouter).
+---
+
+## 15 Native Coaching Languages
+
+Learners pick **both** who they practice with (`9` personas across Japanese, Spanish, and Mandarin) **and** the language they want explanations, register coaching, keypad prompts, and verified callbacks delivered in — before dialing or live mid-call:
+
+`English` · `English (Nigeria)` · `Français` · `Español` · `Português` · `Deutsch` · `हिन्दी` · `العربية` · `中文` · `日本語` · `한국어` · `Italiano` · `Türkçe` · `Kiswahili` · `Bahasa Indonesia`
+
+- Verified gender-matched Microsoft `edge-tts` neural voices (`fr-FR-YvesNeural`, `en-NG-EzinneNeural`, `hi-IN-MadhurNeural`, etc.) in `/simulator` and multilingual ElevenLabs `v4` / `v4_turbo` voices on Twilio.
+- Zero duplicate Twilio language-code collisions even when coaching language matches the target language family (for example, Japanese coaching with Haruka or Mandarin coaching with Master Lin).
+- Query supported options anytime via `GET /api/languages`.
 
 ---
 
-## Real Live PSTN vs. `$0` Local Simulator
+## Real Live PSTN vs. `$0` Browser Phone
 
-| Layer | Live PSTN Deployment (`render.yaml` / Docker) | `$0` Local Simulator (`/simulator`) |
+| Layer | Live PSTN Deployment (`render.yaml` / Docker) | `$0` Browser Phone (`/simulator`) |
 |---|---|---|
-| **Telephony** | Real Twilio PSTN inbound & outbound calls (`POST /twiml`, `POST /twiml/callback`) | Local WebSocket simulating Twilio Conversation Relay frames |
-| **STT** | Deepgram (`nova-3-general` for `en-US`/`ja-JP`/`es-ES`; `nova-2-general` for `zh-CN`) | Local `faster-whisper` (`base`) via `scripts/voice_worker.py` |
-| **TTS** | ElevenLabs `v4` / `v4_turbo` native (with `<Failover>` to Google / Amazon Polly) | Neural `edge-tts` voices per persona (browser TTS fallback) |
-| **Backchannel & Echo** | Twilio `ignoreBackchannel="true"` + `echoPromptFiltering="true"` | Local pre-roll VAD + optional Echo Guard toggle |
-| **LLM Brain** | OpenAI `gpt-4o` or Anthropic Claude (`LLM_PROVIDER=openai\|anthropic`) | Instant deterministic `mock` brain (or optional local Ollama `qwen2.5:3b`) |
+| **Telephony** | Real Twilio PSTN inbound & outbound calls (`POST /twiml`, `POST /twiml/callback`) | Full-duplex WebSocket simulating Twilio Conversation Relay frames |
+| **STT** | Deepgram (`nova-3-general` for `en-US`/`ja-JP`/`es-ES`; `nova-2-general` for `zh-CN`) | Groq `whisper-large-v3-turbo` (`$0` tier) or local `faster-whisper` (`base`) |
+| **TTS** | ElevenLabs `v4` / `v4_turbo` native (with `<Failover>` to Google / Amazon Polly) | Gender-matched `edge-tts` neural voices across all 9 personas × 15 coaching languages |
+| **Backchannel & Echo** | Twilio `ignoreBackchannel="true"` + `echoPromptFiltering="true"` | Adaptive pre-roll VAD + peak-energy silence gate + Whisper hallucination guard |
+| **LLM Brain** | OpenAI `gpt-4o`, Anthropic Claude, or Groq `qwen/qwen3.8-27b` | Groq `qwen/qwen3.8-27b` (`$0` tier), local Ollama (`qwen2.5:3b`), or instant `mock` brain |
 | **State & Callbacks** | Redis (`ioredis`) + real outbound `calls.create()` callback | In-memory store + simulated incoming callback screen |
 
 ---
@@ -108,12 +121,14 @@ flowchart LR
 
 ---
 
-## Deploying Live with Twilio (Render Blueprint)
+## Deploy Free (`$0`) on Render in 3 Minutes
 
 1. Push this repo to GitHub (public, MIT licensed).
-2. On [Render](https://render.com), choose **New → Blueprint** and point it to [`render.yaml`](./render.yaml) (deploys the Docker container with `healthCheckPath: /health`, `ELEVENLABS_MODEL=v4_turbo`, and `TWILIO_VALIDATE_SIGNATURE=true`).
-3. Fill in the `sync: false` secrets: `PUBLIC_BASE_URL`, `OPENAI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `REDIS_URL`, and `DEMO_ACCESS_CODE`.
-4. Attach a custom domain to the Render service and update `PUBLIC_BASE_URL=https://<your-domain>`.
+2. On [Render](https://render.com), click **New → Blueprint**, select this repo, and confirm [`render.yaml`](./render.yaml) (`plan: free`, lightweight Docker build with `edge-tts` + Groq/OpenAI Whisper).
+3. Paste the `sync: false` secrets:
+   - **Required now (`$0` browser phone):** `OPENAI_BASE_URL=https://api.groq.com/openai/v1`, `OPENAI_API_KEY=<your-free-groq-key>`, and `PUBLIC_BASE_URL=https://<your-render-url>`.
+   - **Add once Twilio is active:** `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` (plus `TWILIO_API_KEY`, `TWILIO_API_SECRET`, `TWILIO_TWIML_APP_SID` for WebRTC), `REDIS_URL`, `DEMO_ACCESS_CODE`, and flip `TWILIO_VALIDATE_SIGNATURE=true`.
+4. *(Optional)* Attach a custom domain in Render and update `PUBLIC_BASE_URL=https://<your-domain>`.
 5. In Twilio Console:
    - Accept the **Predictive and Generative AI/ML Features Addendum** (*Voice → Settings → Privacy & Security*).
    - Under **Phone Numbers → Active Numbers**, set **A Call Comes In** to `POST https://<your-domain>/twiml`.

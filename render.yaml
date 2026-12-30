@@ -4,7 +4,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
-    plan: starter
+    plan: free
     envVars:
       - key: NODE_ENV
         value: production
@@ -14,18 +14,25 @@ services:
         value: 0.0.0.0
       - key: LLM_PROVIDER
         value: openai
+      - key: OPENAI_BASE_URL
+        sync: false
       - key: OPENAI_MODEL
-        value: gpt-4o
+        value: qwen/qwen3.8-27b
       - key: OPENAI_VERIFIER_MODEL
-        value: gpt-4o
+        value: qwen/qwen3.8-27b
+      - key: OPENAI_STT_MODEL
+        value: whisper-large-v3-turbo
+      - key: LOCAL_VOICE_ENABLED
+        value: "true"
       - key: ELEVENLABS_MODEL
         value: v4_turbo
       - key: TTS_PRIMARY_PROVIDER
         value: ElevenLabs
       - key: TTS_FALLBACK_PROVIDER
         value: Google
+      # Set to "true" once your live Twilio PSTN webhook is connected
       - key: TWILIO_VALIDATE_SIGNATURE
-        value: "true"
+        value: "false"
       - key: CALLBACK_DELAY_SECONDS
         value: "20"
       - key: PUBLIC_BASE_URL
