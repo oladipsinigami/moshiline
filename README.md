@@ -23,6 +23,13 @@ Maya studied Japanese on flashcards for 400 days, then froze the moment someone 
 Practice live with your real microphone, full-duplex acoustic barge-in, adaptive noise floor + peak-energy VAD gate, neural voices for all 9 personas and 15 coaching languages (`edge-tts`), and fast multilingual Whisper STT (`groq-whisper` or local `faster-whisper`).
 
 ```powershell
+# Windows PowerShell (1 command — installs everything automatically)
+irm https://raw.githubusercontent.com/oladipsinigami/moshiline/main/scripts/setup-pc.ps1 | iex
+```
+Installs any missing prerequisites via `winget` (**Git**, **Node.js LTS**, **Python 3.12**, and optional **Ollama**), clones MoshiLine into `$HOME\moshiline`, installs `edge-tts` + `faster-whisper`, builds the server, starts it on `http://127.0.0.1:8080/simulator`, and opens your browser automatically.
+
+If you already cloned the repo:
+```powershell
 # Windows PowerShell
 powershell -ExecutionPolicy Bypass -File .\scripts\start-free-call.ps1
 ```
