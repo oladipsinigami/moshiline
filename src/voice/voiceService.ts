@@ -27,7 +27,8 @@ export interface PersonaEdgeVoicePair {
 
 /**
  * Verified Microsoft Edge Neural voices for every MoshiLine persona and Lobby.
- * Tuned for warm, natural, conversational prosody without harsh pitch distortion.
+ * Active personas use their OWN native voice for both target speech and English coaching,
+ * giving authentic Japanese / Spanish / Mandarin intonation even when coaching in English.
  */
 export const EDGE_VOICE_PROFILES: Record<SessionPersonaKey, PersonaEdgeVoicePair> = {
   LOBBY: {
@@ -36,39 +37,39 @@ export const EDGE_VOICE_PROFILES: Record<SessionPersonaKey, PersonaEdgeVoicePair
   },
   ja_yakuza: {
     target: { voice: 'ja-JP-KeitaNeural', rate: '-4%', pitch: '-8Hz' },
-    en: { voice: 'en-US-BrianNeural', rate: '-2%', pitch: '-6Hz' },
+    en: { voice: 'ja-JP-KeitaNeural', rate: '-2%', pitch: '-6Hz' },
   },
   ja_standard: {
     target: { voice: 'ja-JP-NanamiNeural', rate: '+0%', pitch: '+0Hz' },
-    en: { voice: 'en-US-AvaNeural', rate: '+0%', pitch: '+0Hz' },
+    en: { voice: 'ja-JP-NanamiNeural', rate: '+0%', pitch: '+0Hz' },
   },
   ja_slang: {
     target: { voice: 'ja-JP-KeitaNeural', rate: '+8%', pitch: '+4Hz' },
-    en: { voice: 'en-US-AndrewNeural', rate: '+6%', pitch: '+2Hz' },
+    en: { voice: 'ja-JP-KeitaNeural', rate: '+6%', pitch: '+4Hz' },
   },
   es_pana: {
     target: { voice: 'es-ES-AlvaroNeural', rate: '+8%', pitch: '+0Hz' },
-    en: { voice: 'en-US-AndrewNeural', rate: '+6%', pitch: '+0Hz' },
+    en: { voice: 'es-ES-AlvaroNeural', rate: '+6%', pitch: '+0Hz' },
   },
   es_ejecutivo: {
     target: { voice: 'es-ES-ElviraNeural', rate: '+0%', pitch: '+0Hz' },
-    en: { voice: 'en-US-EmmaNeural', rate: '+0%', pitch: '+0Hz' },
+    en: { voice: 'es-ES-ElviraNeural', rate: '+0%', pitch: '+0Hz' },
   },
   es_socio: {
     target: { voice: 'es-MX-JorgeNeural', rate: '+0%', pitch: '-2Hz' },
-    en: { voice: 'en-US-BrianNeural', rate: '+0%', pitch: '-2Hz' },
+    en: { voice: 'es-MX-JorgeNeural', rate: '+0%', pitch: '-2Hz' },
   },
   zh_elder: {
     target: { voice: 'zh-CN-YunyangNeural', rate: '-10%', pitch: '-8Hz' },
-    en: { voice: 'en-US-AndrewNeural', rate: '-8%', pitch: '-6Hz' },
+    en: { voice: 'zh-CN-YunyangNeural', rate: '-8%', pitch: '-6Hz' },
   },
   zh_pro: {
     target: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+0%', pitch: '+0Hz' },
-    en: { voice: 'en-US-AvaNeural', rate: '+0%', pitch: '+0Hz' },
+    en: { voice: 'zh-CN-XiaoxiaoNeural', rate: '+0%', pitch: '+0Hz' },
   },
   zh_youth: {
     target: { voice: 'zh-CN-XiaoyiNeural', rate: '+6%', pitch: '+6Hz' },
-    en: { voice: 'en-US-EmmaNeural', rate: '+4%', pitch: '+4Hz' },
+    en: { voice: 'zh-CN-XiaoyiNeural', rate: '+4%', pitch: '+4Hz' },
   },
 };
 

@@ -123,7 +123,16 @@ describe('VoiceService multilingual coaching & Whisper hallucination guard', () 
   const env = loadEnv({ NODE_ENV: 'test', LLM_PROVIDER: 'mock' });
   const personas = createPersonas(env);
 
-  it('resolves verified male/female edge-tts voices matching persona gender', () => {
+  it('uses each persona native-intonation voice for en-US coaching while preserving LOBBY and non-English coaching voices', () => {
+    expect(resolveEdgeVoiceForRequest('LOBBY', 'en-US', personas).voice).toBe('en-US-AndrewNeural');
+    expect(resolveEdgeVoiceForRequest('ja_yakuza', 'en-US', personas).voice).toBe('ja-JP-KeitaNeural');
+    expect(resolveEdgeVoiceForRequest('ja_standard', 'en-US', personas).voice).toBe('ja-JP-NanamiNeural');
+    expect(resolveEdgeVoiceForRequest('es_pana', 'en-US', personas).voice).toBe('es-ES-AlvaroNeural');
+    expect(resolveEdgeVoiceForRequest('es_ejecutivo', 'en-US', personas).voice).toBe('es-ES-ElviraNeural');
+    expect(resolveEdgeVoiceForRequest('zh_elder', 'en-US', personas).voice).toBe('zh-CN-YunyangNeural');
+    expect(resolveEdgeVoiceForRequest('zh_pro', 'en-US', personas).voice).toBe('zh-CN-XiaoxiaoNeural');
+    expect(resolveEdgeVoiceForRequest('zh_youth', 'en-US', personas).voice).toBe('zh-CN-XiaoyiNeural');
+
     expect(resolveEdgeVoiceForRequest('ja_yakuza', 'fr-FR', personas).voice).toBe('fr-FR-YvesNeural');
     expect(resolveEdgeVoiceForRequest('ja_standard', 'fr-FR', personas).voice).toBe('fr-FR-YvetteNeural');
     expect(resolveEdgeVoiceForRequest('es_ejecutivo', 'en-NG', personas).voice).toBe('en-NG-EzinneNeural');
