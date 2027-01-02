@@ -78,6 +78,7 @@ export interface SynthesizeRequest {
   lang?: string;
   personaId?: string;
   slow?: boolean;
+  accentMode?: 'target' | 'native';
 }
 
 export interface SynthesizeResult {
@@ -114,6 +115,7 @@ export interface WarmupOptions {
   greetingText?: string;
   personaId?: string;
   coachingLanguage?: string;
+  accentMode?: 'target' | 'native';
 }
 
 export interface WarmupResult {
@@ -263,10 +265,50 @@ export function isLikelyWhisperHallucination(text: string, audioBytes: number): 
   return false;
 }
 
+const EN_CONTRACTIONS: Array<[RegExp, string]> = [
+  [/\bI'll\b/gi, 'I will'],
+  [/\bI'm\b/gi, 'I am'],
+  [/\blet's\b/gi, 'let us'],
+  [/\bdon't\b/gi, 'do not'],
+  [/\bcan't\b/gi, 'cannot'],
+  [/\byou're\b/gi, 'you are'],
+  [/\bit's\b/gi, 'it is'],
+  [/\bthat's\b/gi, 'that is'],
+  [/\bwon't\b/gi, 'will not'],
+  [/\bwe'll\b/gi, 'we will'],
+  [/\byou'll\b/gi, 'you will'],
+  [/\bdidn't\b/gi, 'did not'],
+  [/\bdoesn't\b/gi, 'does not'],
+  [/\bisn't\b/gi, 'is not'],
+  [/\baren't\b/gi, 'are not'],
+];
+
+/**
+ * Spanish neural voices spell out some English contractions letter-by-letter (e.g. "I'll").
+ * Expand common contractions cleanly only when an `es-*` voice speaks English text.
+ */
+export function normalizeEnglishForNativeVoice(text: string, voice: string, lang: string): string {
+  const normVoice = voice.toLowerCase();
+  const normLang = (lang || 'en-US').trim().toLowerCase();
+  if (!normVoice.startsWith('es-') || !normLang.startsWith('en')) {
+    return text;
+  }
+  let out = text;
+  for (const [pattern, replacement] of EN_CONTRACTIONS) {
+    out = out.replace(pattern, (match) =>
+      match[0] === match[0].toUpperCase() && replacement[0] !== 'I'
+        ? replacement[0].toUpperCase() + replacement.slice(1)
+        : replacement,
+    );
+  }
+  return out;
+}
+
 export function resolveEdgeVoiceForRequest(
   personaKey: SessionPersonaKey,
   lang: string,
   personas: Record<PersonaId, PersonaDefinition>,
+  accentMode: 'target' | 'native' = 'target',
 ): EdgeVoiceSpec {
   const pair = EDGE_VOICE_PROFILES[personaKey];
   const normLang = (lang || 'en-US').trim().toLowerCase();
@@ -284,8 +326,17 @@ export function resolveEdgeVoiceForRequest(
     }
   }
 
-  if (normLang === 'en-us') {
-    return pair.en;
+  if (prefix === 'en') {
+    if (personaKey !== 'LOBBY' && accentMode !== 'native') {
+      return pair.en;
+    }
+    const coachDef = resolveCoachingLanguage(lang);
+    const gender = getPersonaGender(personaKey);
+    return {
+      voice: gender === 'female' ? coachDef.edgeFemaleVoice : coachDef.edgeMaleVoice,
+      rate: pair.en.rate,
+      pitch: pair.en.pitch,
+    };
   }
 
   const coachDef = resolveCoachingLanguage(lang);
@@ -530,8 +581,11 @@ export class VoiceService implements VoiceServiceLike {
   async synthesize(req: SynthesizeRequest): Promise<SynthesizeResult> {
     const personaKey = normalizePersonaKey(req.personaId);
     const lang = (req.lang || 'en-US').trim();
-    const baseSpec = resolveEdgeVoiceForRequest(personaKey, lang, this.personas);
-    const { cleanText, rate, pitch } = extractTagProsody(req.text, baseSpec, req.slow);
+    const accentMode: 'target' | 'native' = req.accentMode === 'native' ? 'native' : 'target';
+    const baseSpec = resolveEdgeVoiceForRequest(personaKey, lang, this.personas, accentMode);
+    const extracted = extractTagProsody(req.text, baseSpec, req.slow);
+    const cleanText = normalizeEnglishForNativeVoice(extracted.cleanText, baseSpec.voice, lang);
+    const { rate, pitch } = extracted;
     if (!cleanText) {
       throw new Error('Text is empty after stripping TTS tags');
     }
@@ -546,7 +600,7 @@ export class VoiceService implements VoiceServiceLike {
       lang,
       personaKey,
       Boolean(req.slow),
-      preferElevenLabs ? 'el' : `edge:${baseSpec.voice}:${rate}:${pitch}`,
+      preferElevenLabs ? 'el' : `edge:${accentMode}:${baseSpec.voice}:${rate}:${pitch}`,
     );
     const cached = this.getCache(cacheKey);
     if (cached) {
@@ -739,6 +793,7 @@ export class VoiceService implements VoiceServiceLike {
             text: coachEntrance,
             lang: coachLang.code,
             personaId: targetPersonaId,
+            accentMode: opts?.accentMode,
           }).then(() => true).catch((err) => {
             this.logger?.warn(`Entrance coaching TTS pre-cache skipped: ${(err as Error).message}`);
             return false;
@@ -749,6 +804,7 @@ export class VoiceService implements VoiceServiceLike {
           text: greetingText,
           lang: coachLang.code,
           personaId: opts?.personaId || 'LOBBY',
+          accentMode: opts?.accentMode,
         })
           .then(() => true)
           .catch((err) => {

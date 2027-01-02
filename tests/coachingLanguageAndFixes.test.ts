@@ -15,7 +15,11 @@ import {
 import { buildPersonaConfigMessage } from '../src/fsm/sessionFsm.js';
 import { SegmentStreamParser } from '../src/llm/segmentParser.js';
 import type { LLMProvider, LlmStreamEvent, StreamTurnInput, VerifiedGrammarAnswer } from '../src/llm/types.js';
-import { isLikelyWhisperHallucination, resolveEdgeVoiceForRequest } from '../src/voice/voiceService.js';
+import {
+  isLikelyWhisperHallucination,
+  normalizeEnglishForNativeVoice,
+  resolveEdgeVoiceForRequest,
+} from '../src/voice/voiceService.js';
 
 type WireMsg = Record<string, unknown>;
 
@@ -123,21 +127,35 @@ describe('VoiceService multilingual coaching & Whisper hallucination guard', () 
   const env = loadEnv({ NODE_ENV: 'test', LLM_PROVIDER: 'mock' });
   const personas = createPersonas(env);
 
-  it('uses each persona native-intonation voice for en-US coaching while preserving LOBBY and non-English coaching voices', () => {
+  it('uses each persona native-intonation voice for ALL English coaching (en-US & en-NG) when accentMode is target', () => {
     expect(resolveEdgeVoiceForRequest('LOBBY', 'en-US', personas).voice).toBe('en-US-AndrewNeural');
     expect(resolveEdgeVoiceForRequest('ja_yakuza', 'en-US', personas).voice).toBe('ja-JP-KeitaNeural');
     expect(resolveEdgeVoiceForRequest('ja_standard', 'en-US', personas).voice).toBe('ja-JP-NanamiNeural');
+    expect(resolveEdgeVoiceForRequest('ja_slang', 'en-NG', personas, 'target').voice).toBe('ja-JP-KeitaNeural');
+    expect(resolveEdgeVoiceForRequest('zh_elder', 'en-NG', personas, 'target').voice).toBe('zh-CN-YunyangNeural');
     expect(resolveEdgeVoiceForRequest('es_pana', 'en-US', personas).voice).toBe('es-ES-AlvaroNeural');
     expect(resolveEdgeVoiceForRequest('es_ejecutivo', 'en-US', personas).voice).toBe('es-ES-ElviraNeural');
     expect(resolveEdgeVoiceForRequest('zh_elder', 'en-US', personas).voice).toBe('zh-CN-YunyangNeural');
     expect(resolveEdgeVoiceForRequest('zh_pro', 'en-US', personas).voice).toBe('zh-CN-XiaoxiaoNeural');
     expect(resolveEdgeVoiceForRequest('zh_youth', 'en-US', personas).voice).toBe('zh-CN-XiaoyiNeural');
 
+    // accentMode="native" falls back to the caller's own English locale voice
+    expect(resolveEdgeVoiceForRequest('ja_slang', 'en-NG', personas, 'native').voice).toBe('en-NG-AbeoNeural');
+    expect(resolveEdgeVoiceForRequest('es_ejecutivo', 'en-NG', personas, 'native').voice).toBe('en-NG-EzinneNeural');
+    expect(resolveEdgeVoiceForRequest('ja_yakuza', 'en-US', personas, 'native').voice).toBe('en-US-AndrewNeural');
+
+    // Non-English coaching languages always use their own native voice
     expect(resolveEdgeVoiceForRequest('ja_yakuza', 'fr-FR', personas).voice).toBe('fr-FR-YvesNeural');
     expect(resolveEdgeVoiceForRequest('ja_standard', 'fr-FR', personas).voice).toBe('fr-FR-YvetteNeural');
-    expect(resolveEdgeVoiceForRequest('es_ejecutivo', 'en-NG', personas).voice).toBe('en-NG-EzinneNeural');
     expect(resolveEdgeVoiceForRequest('zh_elder', 'hi-IN', personas).voice).toBe('hi-IN-MadhurNeural');
     expect(resolveEdgeVoiceForRequest('ja_yakuza', 'ja-JP', personas).voice).toBe('ja-JP-KeitaNeural');
+  });
+
+  it('expands English contractions only when Spanish neural voices speak English', () => {
+    expect(normalizeEnglishForNativeVoice("I'll fix it — don't worry, it's fine!", 'es-ES-AlvaroNeural', 'en-US')).toBe(
+      'I will fix it — do not worry, it is fine!',
+    );
+    expect(normalizeEnglishForNativeVoice("I'll fix it!", 'ja-JP-KeitaNeural', 'en-US')).toBe("I'll fix it!");
   });
 
   it('filters short Whisper silence hallucinations while preserving real short phrases', () => {

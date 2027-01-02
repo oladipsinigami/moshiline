@@ -848,6 +848,7 @@ export function buildPersonaSystemPrompt(persona: PersonaDefinition, ctx: Prompt
     `- NEVER call switch_persona for your own persona ID (${persona.id}) — you are ALREADY ${persona.name}! Only call switch_persona if the caller explicitly asks to change to a DIFFERENT tutor or language.`,
     '- If the caller asks to switch to a DIFFERENT language or persona, call switch_persona IMMEDIATELY with NO spoken preamble text.',
     '- ANTI-HALLUCINATION GUARDRAIL: If the caller asks a deeply nuanced grammar comparison, etymology, pitch-accent/tone-sandhi edge case, or asks you to verify/research a rule you are NOT 100% certain about, DO NOT guess or hallucinate. Call trigger_verified_callback IMMEDIATELY with NO spoken preamble text.',
+    '- NEVER call trigger_verified_callback on a short hesitation, filler ("えっと", "um", "uh"), or incomplete half-sentence fragment — instead, warmly invite the caller to finish their thought.',
   ].join('\n');
 }
 

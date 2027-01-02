@@ -918,8 +918,11 @@
           </button>
 
           <div class="duplex-row">
-            <span id="vadMetricsLabel" class="mono-num">Pre-roll: 450ms · VAD tail: 780ms</span>
-            <div style="display:flex;gap:6px;flex-shrink:0;">
+            <span id="vadMetricsLabel" class="mono-num">Pre-roll: 450ms · VAD tail: 1600ms</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              <button id="btnTutorAccent" type="button" class="mini-toggle on" title="Use tutor's native Japanese, Spanish, or Mandarin intonation when coaching in English">
+                Tutor Accent: On
+              </button>
               <button id="btnTogglePrompts" type="button" class="mini-toggle" title="Show sample lines to try">
                 Prompts
               </button>
@@ -1246,6 +1249,12 @@
       llmProvider: 'mock',
     };
 
+    let savedTargetAccent = true;
+    try {
+      const rawAccent = localStorage.getItem('moshiline_target_accent');
+      if (rawAccent === '0' || rawAccent === 'false') savedTargetAccent = false;
+    } catch {}
+
     const state = {
       phase: 'idle', // idle | dialing | incall | incoming
       connected: false,
@@ -1253,6 +1262,7 @@
       captionsOn: true,
       handsFree: true,
       echoGuard: true,
+      targetAccent: savedTargetAccent,
       muted: false,
       keypadOpen: false,
       xrayOpen: false,
@@ -1406,6 +1416,7 @@
               lang: item.lang,
               personaId: item.personaId || activePersonaId,
               slow: Boolean(item.slow),
+              accentMode: state.targetAccent ? 'target' : 'native',
             }),
           });
           if (res.status === 503 && attempt === 0) {
@@ -2025,8 +2036,9 @@
                 );
               }
               const speechThresh = Math.max(this.noiseFloor * 2.15, 0.016);
+              const holdThresh = Math.max(this.noiseFloor * 1.45, speechThresh * 0.55);
               const bargeThresh = Math.max(this.noiseFloor * 3.2, 0.05);
-              const silenceTailMs = Math.max(480, Math.min(1100, activeTurnMinSilence + 120));
+              const silenceTailMs = Math.max(1500, Math.min(2200, activeTurnMinSilence + 1150));
 
               if (state.npcSpeaking) {
                 if (!state.echoGuard && rms > bargeThresh) {
@@ -2051,16 +2063,16 @@
                 }
               } else {
                 const elapsed = now - this.recordStartMs;
-                if (rms > speechThresh * 0.85) {
+                if (rms > holdThresh) {
                   this.silenceMs = 0;
                 } else {
                   this.silenceMs += dt;
                 }
-                if (this.silenceMs >= silenceTailMs || elapsed >= 15000) {
+                if ((elapsed >= 650 && this.silenceMs >= silenceTailMs) || elapsed >= 20000) {
                   this.stopRecording(false);
                 }
               }
-            } else if (state.recording && now - this.recordStartMs >= 15000) {
+            } else if (state.recording && now - this.recordStartMs >= 20000) {
               this.stopRecording(false);
             }
           }
@@ -2157,9 +2169,9 @@
 
     function updateCallVisuals() {
       $('activeStt').textContent = caps.serverStt ? 'auto' : activeSttLang;
-      const tailMs = Math.max(480, Math.min(1100, activeTurnMinSilence + 120));
+      const tailMs = Math.max(1500, Math.min(2200, activeTurnMinSilence + 1150));
       $('vadMetricsLabel').textContent = state.handsFree
-        ? `Pre-roll: ${PRE_ROLL_MS}ms · VAD tail: ${tailMs}ms${state.echoGuard ? ' · Guarded' : ' · Duplex'}`
+        ? `Pre-roll: ${PRE_ROLL_MS}ms · Pause wait: ${(tailMs / 1000).toFixed(1)}s${state.echoGuard ? ' · Guarded' : ' · Duplex'}`
         : 'Push-to-Talk active (Pre-roll on)';
 
       const wf = $('waveform');
@@ -2194,7 +2206,7 @@
         lbl.textContent = 'Transcribing your turn…';
       } else if (state.recording) {
         pill.classList.add('listen');
-        lbl.textContent = state.handsFree ? 'Listening… Pause when finished' : 'Recording… Tap to Send';
+        lbl.textContent = state.handsFree ? 'Listening… Pause ~1.5s or Tap to Send' : 'Recording… Tap to Send';
       } else if (state.muted) {
         pill.classList.add('err');
         lbl.textContent = 'Muted — Tap to Unmute';
@@ -2219,6 +2231,10 @@
       $('ctrlXray').className = state.xrayOpen ? 'ctrl-btn on' : 'ctrl-btn';
       $('btnEchoGuard').className = state.echoGuard ? 'mini-toggle on' : 'mini-toggle';
       $('btnEchoGuard').textContent = `Echo Guard: ${state.echoGuard ? 'On' : 'Off'}`;
+      if ($('btnTutorAccent')) {
+        $('btnTutorAccent').className = state.targetAccent ? 'mini-toggle on' : 'mini-toggle';
+        $('btnTutorAccent').textContent = `Tutor Accent: ${state.targetAccent ? 'On' : 'Off'}`;
+      }
     }
 
     function setXrayOpen(open) {
@@ -2492,9 +2508,9 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(
             warmPersonaId !== 'LOBBY'
-              ? { personaId: warmPersonaId, coachingLanguage: activeCoachLang }
+              ? { personaId: warmPersonaId, coachingLanguage: activeCoachLang, accentMode: state.targetAccent ? 'target' : 'native' }
               : greeting
-                ? { greetingText: greeting, personaId: 'LOBBY', coachingLanguage: activeCoachLang }
+                ? { greetingText: greeting, personaId: 'LOBBY', coachingLanguage: activeCoachLang, accentMode: state.targetAccent ? 'target' : 'native' }
                 : {},
           ),
         }).catch(() => {});
@@ -2802,6 +2818,12 @@
 
     $('btnEchoGuard').onclick = () => {
       state.echoGuard = !state.echoGuard;
+      updateCallVisuals();
+    };
+
+    $('btnTutorAccent').onclick = () => {
+      state.targetAccent = !state.targetAccent;
+      try { localStorage.setItem('moshiline_target_accent', state.targetAccent ? '1' : '0'); } catch {}
       updateCallVisuals();
     };
 

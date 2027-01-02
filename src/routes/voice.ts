@@ -11,6 +11,7 @@ const ttsBodySchema = z.object({
   lang: z.string().trim().min(2).max(20).optional(),
   personaId: z.string().trim().min(1).max(40).optional(),
   slow: z.boolean().optional(),
+  accentMode: z.enum(['target', 'native']).optional(),
 });
 
 const RAW_AUDIO_TYPES = [
@@ -35,6 +36,7 @@ const warmupBodySchema = z
     greetingText: z.string().trim().min(1).max(1200).optional(),
     personaId: z.string().trim().min(1).max(40).optional(),
     coachingLanguage: z.string().trim().min(2).max(20).optional(),
+    accentMode: z.enum(['target', 'native']).optional(),
   })
   .optional();
 
