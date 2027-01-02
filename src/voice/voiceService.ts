@@ -380,6 +380,10 @@ export class VoiceService implements VoiceServiceLike {
     string,
     { audio: Buffer; contentType: string; provider: string; voice: string }
   >();
+  private readonly inFlightTts = new Map<
+    string,
+    Promise<{ audio: Buffer; contentType: string; provider: string; voice: string }>
+  >();
 
   private worker: ChildProcessWithoutNullStreams | null = null;
   private workerRl: readline.Interface | null = null;
@@ -405,6 +409,15 @@ export class VoiceService implements VoiceServiceLike {
           maxRetries: 1,
         })
       : null;
+
+    // Eagerly spawn persistent edge-tts worker on server boot so first call skips Python cold-start
+    if (this.env.LOCAL_VOICE_ENABLED && !this.env.ELEVENLABS_API_KEY && this.env.NODE_ENV !== 'test') {
+      try {
+        this.ensureWorker();
+      } catch (err) {
+        this.logger?.warn(`Eager voice_worker spawn skipped: ${(err as Error).message}`);
+      }
+    }
   }
 
   private isGroqBaseUrl(): boolean {
@@ -436,8 +449,8 @@ export class VoiceService implements VoiceServiceLike {
     };
   }
 
-  private getCacheKey(text: string, lang: string, personaKey: SessionPersonaKey, slow: boolean, provider: string): string {
-    return `${provider}|${personaKey}|${lang}|${slow ? '1' : '0'}|${text}`;
+  private getCacheKey(text: string, lang: string, personaKey: SessionPersonaKey, provider: string): string {
+    return `${provider}|${personaKey}|${lang}|${text}`;
   }
 
   private setCache(
@@ -599,49 +612,64 @@ export class VoiceService implements VoiceServiceLike {
       cleanText,
       lang,
       personaKey,
-      Boolean(req.slow),
-      preferElevenLabs ? 'el' : `edge:${accentMode}:${baseSpec.voice}:${rate}:${pitch}`,
+      preferElevenLabs ? 'el' : `edge:${baseSpec.voice}:${rate}:${pitch}`,
     );
     const cached = this.getCache(cacheKey);
     if (cached) {
       return { ...cached, cached: true };
     }
 
-    if (preferElevenLabs) {
-      try {
-        const result = await this.synthesizeElevenLabs(cleanText, personaKey);
-        this.setCache(cacheKey, result);
-        return { ...result, cached: false };
-      } catch (err) {
-        this.logger?.warn(`ElevenLabs TTS failed, falling back to edge-tts: ${(err as Error).message}`);
-        if (!this.env.LOCAL_VOICE_ENABLED) {
-          throw new VoiceUnavailableError((err as Error).message);
-        }
-      }
+    const existingInFlight = this.inFlightTts.get(cacheKey);
+    if (existingInFlight) {
+      const result = await existingInFlight;
+      return { ...result, cached: true };
     }
 
-    const resp = await this.callWorker(
-      {
-        cmd: 'tts',
-        text: cleanText,
-        voice: baseSpec.voice,
-        rate,
-        pitch,
-      },
-      20000,
-    );
-    const b64 = String(resp.audioBase64 || '');
-    if (!b64) {
-      throw new VoiceUnavailableError('edge-tts returned empty audio');
+    const synthesisTask = (async () => {
+      if (preferElevenLabs) {
+        try {
+          const result = await this.synthesizeElevenLabs(cleanText, personaKey);
+          this.setCache(cacheKey, result);
+          return result;
+        } catch (err) {
+          this.logger?.warn(`ElevenLabs TTS failed, falling back to edge-tts: ${(err as Error).message}`);
+          if (!this.env.LOCAL_VOICE_ENABLED) {
+            throw new VoiceUnavailableError((err as Error).message);
+          }
+        }
+      }
+
+      const resp = await this.callWorker(
+        {
+          cmd: 'tts',
+          text: cleanText,
+          voice: baseSpec.voice,
+          rate,
+          pitch,
+        },
+        20000,
+      );
+      const b64 = String(resp.audioBase64 || '');
+      if (!b64) {
+        throw new VoiceUnavailableError('edge-tts returned empty audio');
+      }
+      const result = {
+        audio: Buffer.from(b64, 'base64'),
+        contentType: String(resp.contentType || 'audio/mpeg'),
+        provider: 'edge-tts',
+        voice: String(resp.voice || baseSpec.voice),
+      };
+      this.setCache(cacheKey, result);
+      return result;
+    })();
+
+    this.inFlightTts.set(cacheKey, synthesisTask);
+    try {
+      const result = await synthesisTask;
+      return { ...result, cached: false };
+    } finally {
+      this.inFlightTts.delete(cacheKey);
     }
-    const result = {
-      audio: Buffer.from(b64, 'base64'),
-      contentType: String(resp.contentType || 'audio/mpeg'),
-      provider: 'edge-tts',
-      voice: String(resp.voice || baseSpec.voice),
-    };
-    this.setCache(cacheKey, result);
-    return { ...result, cached: false };
   }
 
   private buildInitialPrompt(personaKey: SessionPersonaKey): string {
@@ -771,16 +799,6 @@ export class VoiceService implements VoiceServiceLike {
       let ok = false;
       if (targetPersonaId) {
         const persona = this.personas[targetPersonaId];
-        if (persona.entranceLineTarget?.trim()) {
-          ok = (await this.synthesize({
-            text: persona.entranceLineTarget,
-            lang: persona.ttsLanguage,
-            personaId: targetPersonaId,
-          }).then(() => true).catch((err) => {
-            this.logger?.warn(`Entrance target TTS pre-cache skipped: ${(err as Error).message}`);
-            return false;
-          })) || ok;
-        }
         const sameAsTarget = coachLang.code.split('-')[0].toLowerCase() === persona.languageFamily;
         const coachEntrance =
           coachLang.code === 'en-US'
@@ -788,16 +806,40 @@ export class VoiceService implements VoiceServiceLike {
             : sameAsTarget
               ? null
               : coachLang.buildEntranceCoachingLine(persona.name, persona.languageName);
+
+        const tasks: Promise<boolean>[] = [];
+        if (persona.entranceLineTarget?.trim()) {
+          tasks.push(
+            this.synthesize({
+              text: persona.entranceLineTarget,
+              lang: persona.ttsLanguage,
+              personaId: targetPersonaId,
+            })
+              .then(() => true)
+              .catch((err) => {
+                this.logger?.warn(`Entrance target TTS pre-cache skipped: ${(err as Error).message}`);
+                return false;
+              }),
+          );
+        }
         if (coachEntrance?.trim()) {
-          ok = (await this.synthesize({
-            text: coachEntrance,
-            lang: coachLang.code,
-            personaId: targetPersonaId,
-            accentMode: opts?.accentMode,
-          }).then(() => true).catch((err) => {
-            this.logger?.warn(`Entrance coaching TTS pre-cache skipped: ${(err as Error).message}`);
-            return false;
-          })) || ok;
+          tasks.push(
+            this.synthesize({
+              text: coachEntrance,
+              lang: coachLang.code,
+              personaId: targetPersonaId,
+              accentMode: opts?.accentMode,
+            })
+              .then(() => true)
+              .catch((err) => {
+                this.logger?.warn(`Entrance coaching TTS pre-cache skipped: ${(err as Error).message}`);
+                return false;
+              }),
+          );
+        }
+        if (tasks.length > 0) {
+          const results = await Promise.all(tasks);
+          ok = results.some(Boolean);
         }
       } else if (greetingText) {
         ok = await this.synthesize({

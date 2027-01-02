@@ -2264,6 +2264,8 @@
       sp.innerHTML = `STT: <strong>${escapeHtml(caps.sttProvider)}</strong>`;
       sp.className = caps.serverStt ? 'cap-pill good' : 'cap-pill warn';
 
+      if (caps.neuralTts) prewarmSelection();
+
       lp.innerHTML = `LLM: <strong>${escapeHtml(caps.llmProvider)}</strong>`;
       lp.className = caps.llmProvider === 'mock' ? 'cap-pill warn' : 'cap-pill good';
 
@@ -2500,22 +2502,40 @@
 
       const warmPersonaId = customParams.startingPersonaId || 'LOBBY';
       const activeCoachLang = customParams.coachingLanguage || selectedCoachingLang || 'en-US';
+      const activeAccentMode = state.targetAccent ? 'target' : 'native';
 
-      // Start mic permission, greeting fetch & Whisper + greeting/entrance TTS pre-warm concurrently with ringback
-      const welcomePromise = fetchWelcomeGreeting(callSid, customParams).then((greeting) => {
-        fetch(apiUrl('/api/voice/warmup'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            warmPersonaId !== 'LOBBY'
-              ? { personaId: warmPersonaId, coachingLanguage: activeCoachLang, accentMode: state.targetAccent ? 'target' : 'native' }
-              : greeting
-                ? { greetingText: greeting, personaId: 'LOBBY', coachingLanguage: activeCoachLang, accentMode: state.targetAccent ? 'target' : 'native' }
-                : {},
-          ),
-        }).catch(() => {});
-        return greeting;
-      });
+      // Start mic permission, greeting fetch, and entrance TTS pre-warm concurrently with ringback
+      const warmupPromise =
+        warmPersonaId !== 'LOBBY'
+          ? fetch(apiUrl('/api/voice/warmup'), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                personaId: warmPersonaId,
+                coachingLanguage: activeCoachLang,
+                accentMode: activeAccentMode,
+              }),
+            }).catch(() => null)
+          : Promise.resolve(null);
+
+      const welcomePromise =
+        warmPersonaId !== 'LOBBY' && !isCallback
+          ? Promise.resolve(null)
+          : fetchWelcomeGreeting(callSid, customParams).then((greeting) => {
+              if (greeting) {
+                fetch(apiUrl('/api/voice/warmup'), {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    greetingText: greeting,
+                    personaId: 'LOBBY',
+                    coachingLanguage: activeCoachLang,
+                    accentMode: activeAccentMode,
+                  }),
+                }).catch(() => {});
+              }
+              return greeting;
+            });
       const micPromise = LiveMicVad.open();
 
       if (isCallback) {
@@ -2526,10 +2546,12 @@
         setConnState('Dialing');
         $('dialingLabel').textContent = `Calling ${targetName}…`;
         AudioEngine.playRingback();
-        await new Promise((r) => setTimeout(r, 600));
+        await new Promise((r) => setTimeout(r, 450));
         if (myToken !== state.dialToken) return;
         $('dialingLabel').textContent = 'Ringing…';
-        await new Promise((r) => setTimeout(r, 650));
+        await new Promise((r) => setTimeout(r, 500));
+        if (myToken !== state.dialToken) return;
+        await Promise.race([warmupPromise, new Promise((r) => setTimeout(r, 1500))]);
         if (myToken !== state.dialToken) return;
         AudioEngine.playConnectClick();
       }
@@ -2759,11 +2781,30 @@
       $('btnDialCall').setAttribute('aria-label', label);
     }
 
+    let prewarmTimer = null;
+    function prewarmSelection() {
+      if (!caps.neuralTts || selectedStartPersona === 'LOBBY' || state.connected) return;
+      if (prewarmTimer) clearTimeout(prewarmTimer);
+      prewarmTimer = setTimeout(() => {
+        prewarmTimer = null;
+        fetch(apiUrl('/api/voice/warmup'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            personaId: selectedStartPersona,
+            coachingLanguage: selectedCoachingLang,
+            accentMode: state.targetAccent ? 'target' : 'native',
+          }),
+        }).catch(() => {});
+      }, 150);
+    }
+
     $('personaSelect').value = selectedStartPersona;
     $('personaSelect').onchange = () => {
       selectedStartPersona = $('personaSelect').value || 'LOBBY';
       try { localStorage.setItem('moshiline_start_persona', selectedStartPersona); } catch {}
       updateDialButtonLabel();
+      prewarmSelection();
     };
 
     function applyCoachingLanguageSelection(code, sendLive) {
@@ -2775,6 +2816,8 @@
         const def = getCoachLangDef(code);
         ws.send(JSON.stringify({ type: 'set_coaching_language', coachingLanguage: code }));
         addBubble('sys', 'COACHING LANGUAGE', `Switched coaching explanations to ${def.nativeName} (${def.code})`);
+      } else {
+        prewarmSelection();
       }
     }
 

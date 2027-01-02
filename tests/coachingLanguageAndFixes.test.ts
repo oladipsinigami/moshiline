@@ -19,6 +19,7 @@ import {
   isLikelyWhisperHallucination,
   normalizeEnglishForNativeVoice,
   resolveEdgeVoiceForRequest,
+  VoiceService,
 } from '../src/voice/voiceService.js';
 
 type WireMsg = Record<string, unknown>;
@@ -156,6 +157,47 @@ describe('VoiceService multilingual coaching & Whisper hallucination guard', () 
       'I will fix it — do not worry, it is fine!',
     );
     expect(normalizeEnglishForNativeVoice("I'll fix it!", 'ja-JP-KeitaNeural', 'en-US')).toBe("I'll fix it!");
+  });
+
+  it('deduplicates concurrent in-flight TTS requests and shares cache across redundant slow flag', async () => {
+    const svc = new VoiceService({
+      env,
+      personas,
+      llmProviderName: 'mock',
+    });
+    let workerCalls = 0;
+    const fakeCallWorker = async () => {
+      workerCalls += 1;
+      await new Promise((r) => setTimeout(r, 30));
+      return {
+        ok: true,
+        audioBase64: Buffer.from('fake-mp3').toString('base64'),
+        contentType: 'audio/mpeg',
+        voice: 'zh-CN-YunyangNeural',
+      };
+    };
+    (svc as unknown as { callWorker: typeof fakeCallWorker }).callWorker = fakeCallWorker;
+
+    // Warmup sends slow=undefined while NeuralPlayer sends slow=true when [slow, low voice] is in the text
+    const [r1, r2] = await Promise.all([
+      svc.synthesize({ text: personas.zh_elder.entranceLineTarget, lang: 'cmn-CN', personaId: 'zh_elder' }),
+      svc.synthesize({ text: personas.zh_elder.entranceLineTarget, lang: 'cmn-CN', personaId: 'zh_elder', slow: true }),
+    ]);
+
+    expect(workerCalls).toBe(1);
+    expect(r1.audio.toString()).toBe('fake-mp3');
+    expect(r2.audio.toString()).toBe('fake-mp3');
+    expect(r2.cached).toBe(true);
+
+    const r3 = await svc.synthesize({
+      text: personas.zh_elder.entranceLineTarget,
+      lang: 'cmn-CN',
+      personaId: 'zh_elder',
+      slow: true,
+    });
+    expect(workerCalls).toBe(1);
+    expect(r3.cached).toBe(true);
+    svc.close();
   });
 
   it('filters short Whisper silence hallucinations while preserving real short phrases', () => {
